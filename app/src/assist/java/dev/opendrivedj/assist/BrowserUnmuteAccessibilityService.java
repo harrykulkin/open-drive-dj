@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -20,10 +21,13 @@ import android.view.accessibility.AccessibilityWindowInfo;
  * Automatically taps YouTube's "Tap to unmute" overlay pill after DJ playback launch.
  */
 public class BrowserUnmuteAccessibilityService extends AccessibilityService {
+    private static final String TAG = "OpenDriveDJ-Unmute";
     private static final int MAX_NODES = 2000;
     private static final long SCAN_THROTTLE_MS = 650L;
     private static final long CLICK_COOLDOWN_MS = 4500L;
     private static final long POLL_MS = 800L;
+    private static final long VERIFY_GESTURE_DELAY_MS = 450L;
+    private static final int MAX_CLICKABLE_ANCESTOR_DEPTH = 5;
 
     private static volatile BrowserUnmuteAccessibilityService live;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -106,10 +110,16 @@ public class BrowserUnmuteAccessibilityService extends AccessibilityService {
             if (node != null) {
                 Rect r = new Rect();
                 node.getBoundsInScreen(r);
-                boolean clicked = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                AccessibilityNodeInfo clickNode = findClickableAncestor(node, screenW, screenH);
+                boolean clicked = clickNode.performAction(AccessibilityNodeInfo.ACTION_CLICK);
                 lastClickMs = now;
+                Log.i(TAG, clicked ? "UNMUTE_CLICKED" : "UNMUTE_CLICK_FAILED");
                 if (!clicked) {
                     tapBounds(r, screenW, screenH);
+                } else {
+                    // Chromium WebView can report ACTION_CLICK=true while ignoring synthetic clicks
+                    // for WebAudio user-gesture unlock; verify after 450ms and tap live center if still shown.
+                    main.postDelayed(() -> verifyOrGestureUnmute(screenW, screenH), VERIFY_GESTURE_DELAY_MS);
                 }
                 return true;
             }
@@ -117,8 +127,44 @@ public class BrowserUnmuteAccessibilityService extends AccessibilityService {
         return false;
     }
 
+    private AccessibilityNodeInfo findClickableAncestor(AccessibilityNodeInfo btn, int screenW, int screenH) {
+        AccessibilityNodeInfo cur = btn;
+        for (int up = 0; up < MAX_CLICKABLE_ANCESTOR_DEPTH && cur != null; up++) {
+            if (cur.isClickable()) {
+                Rect r = new Rect();
+                cur.getBoundsInScreen(r);
+                if (BrowserUnmutePolicy.isValidUnmuteBounds(r.left, r.top, r.right, r.bottom, screenW, screenH)) {
+                    return cur;
+                }
+            }
+            cur = cur.getParent();
+        }
+        return btn;
+    }
+
+    private void verifyOrGestureUnmute(int screenW, int screenH) {
+        PowerManager pm = getSystemService(PowerManager.class);
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        if (pm == null || !pm.isInteractive() || (km != null && km.isKeyguardLocked())) {
+            return;
+        }
+        for (AccessibilityWindowInfo window : getWindows()) {
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root == null || !BrowserUnmutePolicy.BRAVE_PACKAGE.contentEquals(String.valueOf(root.getPackageName()))) {
+                continue;
+            }
+            AccessibilityNodeInfo stillThere = findNode(root, new int[]{MAX_NODES}, screenW, screenH);
+            if (stillThere != null) {
+                Rect r = new Rect();
+                stillThere.getBoundsInScreen(r);
+                tapBounds(r, screenW, screenH);
+                return;
+            }
+        }
+    }
+
     private void tapBounds(Rect r, int screenW, int screenH) {
-        if (!BrowserUnmutePolicy.isValidUnmuteBounds(r.left, r.top, r.right, r.bottom, screenW, screenH)) {
+        if (r == null || !BrowserUnmutePolicy.isValidUnmuteBounds(r.left, r.top, r.right, r.bottom, screenW, screenH)) {
             return;
         }
         Path p = new Path();
@@ -126,7 +172,20 @@ public class BrowserUnmuteAccessibilityService extends AccessibilityService {
         GestureDescription g = new GestureDescription.Builder()
                 .addStroke(new GestureDescription.StrokeDescription(p, 0L, 60L))
                 .build();
-        dispatchGesture(g, null, main);
+        boolean dispatched = dispatchGesture(g, new GestureResultCallback() {
+            @Override
+            public void onCompleted(GestureDescription gestureDescription) {
+                Log.i(TAG, "UNMUTE_GESTURE_OK");
+            }
+
+            @Override
+            public void onCancelled(GestureDescription gestureDescription) {
+                Log.i(TAG, "UNMUTE_GESTURE_CANCELLED");
+            }
+        }, main);
+        if (!dispatched) {
+            Log.i(TAG, "UNMUTE_GESTURE_REJECTED");
+        }
     }
 
     private static AccessibilityNodeInfo findNode(
