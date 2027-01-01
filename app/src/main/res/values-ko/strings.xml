@@ -167,4 +167,14 @@
     <string name="shortcut_ask_dj_short">DJ 부르기</string>
     <string name="shortcut_ask_dj_long">음성 DJ 바로 시작</string>
     <string name="toast_mic_required_for_voice">음성 DJ를 쓰려면 마이크 권한을 허용해 주세요</string>
+
+    <!-- Conversational Chat UI -->
+    <string name="chat_welcome">무슨 노래를 듣고 싶어?</string>
+    <string name="chat_chip_chill">드라이브 Chill</string>
+    <string name="chat_chip_upbeat">신나는 팝</string>
+    <string name="chat_chip_recommend">노래 추천</string>
+    <string name="chat_chip_lyrics">가사 보여줘</string>
+    <string name="chat_send">보내기</string>
+    <string name="chat_mic_desc">음성으로 DJ에게 말하기</string>
+    <string name="chat_listening">듣고 있어요…</string>
 </resources>

@@ -1,7 +1,9 @@
 package dev.opendrivedj.dj;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -20,12 +22,14 @@ import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import dev.opendrivedj.R;
+import dev.opendrivedj.auto.VoiceInputController;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
 import dev.opendrivedj.playback.ActiveTrackContext;
 import dev.opendrivedj.playback.MediaSessionInspector;
@@ -42,26 +46,30 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Zero-dependency native DJ & playback remote screen for OpenDriveDJ.
- * Uses existing {@link DjIntentParser}, {@link YouTubeApiClient} (when BYOK key is set),
- * {@link PlaybackRouter} (including Zero-Key search fallback), and {@link LyricsOverlayManager}.
- * Adds zero permissions, ports, or external dependencies.
+ * Conversational chat launcher & DJ remote screen for OpenDriveDJ.
+ * Opens straight into a minimal DJ chat ("What would you like to listen to?" /
+ * "무슨 노래를 듣고 싶어?") with quick suggestion chips, inline candidate cards,
+ * compact playback controls, voice mic input, and a gear icon to open Settings.
  */
 public class DjRemoteActivity extends Activity {
     private static final long REFRESH_INTERVAL_MS = 2000L;
+    private static final int REQ_RECORD_AUDIO = 201;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService searchExecutor = Executors.newSingleThreadExecutor();
     private final AtomicInteger searchSeq = new AtomicInteger(0);
 
+    private VoiceInputController voiceInput;
+    private boolean voiceListening = false;
+
     private TextView trackStatusView;
-    private TextView feedbackView;
+    private ScrollView chatScroll;
+    private LinearLayout chatContainer;
     private EditText queryInput;
-    private Button pickBtn;
+    private Button micBtn;
+    private Button sendBtn;
     private Button playPauseBtn;
     private Button lyricsBtn;
-    private LinearLayout candidatesContainer;
-    private TextView candidatesHeader;
 
     private List<DjQueue.Item> currentCandidates = Collections.emptyList();
     private boolean resumed = false;
@@ -79,8 +87,8 @@ public class DjRemoteActivity extends Activity {
         @Override
         public void onLog(String message) {
             mainHandler.post(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                setFeedback(message, Color.rgb(148, 163, 184));
+                if (isDestroyed() || isFinishing() || message == null || message.isEmpty()) return;
+                appendDjBubble(message, Color.rgb(148, 163, 184));
             });
         }
 
@@ -88,7 +96,8 @@ public class DjRemoteActivity extends Activity {
         public void onPlaybackConfirmed(ActiveTrackContext track) {
             mainHandler.post(() -> {
                 if (isDestroyed() || isFinishing()) return;
-                setFeedback(getString(R.string.fb_confirmed_fmt, formatTrackStatus(track)),
+                appendDjBubble(
+                        getString(R.string.fb_confirmed_fmt, formatTrackStatus(track)),
                         Color.rgb(74, 222, 128));
                 refreshNowPlaying();
             });
@@ -98,14 +107,16 @@ public class DjRemoteActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        voiceInput = new VoiceInputController(this);
         float dp = getResources().getDisplayMetrics().density;
-        int pad = (int) (18 * dp);
+        int padH = (int) (14 * dp);
+        int padV = (int) (10 * dp);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.rgb(11, 15, 25));
-        scroll.setClipToPadding(false);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(11, 15, 25));
         if (Build.VERSION.SDK_INT >= 30) {
-            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
                 Insets bars = insets.getInsets(
                         WindowInsets.Type.systemBars()
                                 | WindowInsets.Type.displayCutout()
@@ -114,139 +125,142 @@ public class DjRemoteActivity extends Activity {
                 return insets;
             });
         } else {
-            scroll.setFitsSystemWindows(true);
+            root.setFitsSystemWindows(true);
         }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad + (int) (16 * dp));
-        scroll.addView(root);
-
-        // Header row with Settings navigation
+        // 1. Minimal header (title + live track status + settings gear)
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(padH, padV, padH, (int) (6 * dp));
 
-        TextView title = label(getString(R.string.remote_title), 22, Color.WHITE);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        TextView title = label(getString(R.string.app_name), 20, Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        titleCol.addView(title);
 
-        Button settingsBtn = smallButton(getString(R.string.btn_settings), Color.rgb(30, 41, 59), v -> openSettings());
+        trackStatusView = label(getString(R.string.status_no_active_track), 12, Color.rgb(148, 163, 184));
+        trackStatusView.setSingleLine(true);
+        trackStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        titleCol.addView(trackStatusView);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button settingsBtn = compactButton("⚙", Color.rgb(30, 41, 59), v -> openSettings());
+        settingsBtn.setContentDescription(getString(R.string.btn_settings));
+        settingsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         header.addView(settingsBtn);
         root.addView(header);
 
-        root.addView(label(getString(R.string.remote_subtitle),
-                12, Color.rgb(148, 163, 184)));
+        // 2. Compact 1-row playback strip
+        LinearLayout controlsRow = new LinearLayout(this);
+        controlsRow.setOrientation(LinearLayout.HORIZONTAL);
+        controlsRow.setPadding(padH, 0, padH, (int) (8 * dp));
 
-        // Current track 1-line status card
-        LinearLayout statusCard = darkCard(dp);
-        LinearLayout.LayoutParams statusCardLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusCardLp.topMargin = (int) (14 * dp);
+        Button prevBtn = stripButton(getString(R.string.btn_prev), v -> {
+            boolean ok = PlaybackRouter.skipOrQueueFallback(this, false, playbackCallback);
+            appendDjBubble(
+                    getString(ok ? R.string.fb_skipped_prev : R.string.fb_no_prev),
+                    ok ? Color.rgb(203, 213, 225) : Color.rgb(251, 191, 36));
+            scheduleQuickRefresh();
+        });
+        playPauseBtn = stripButton(getString(R.string.btn_play), v -> {
+            PlaybackRouter.togglePlayPause(this);
+            scheduleQuickRefresh();
+        });
+        Button nextBtn = stripButton(getString(R.string.btn_next), v -> {
+            boolean ok = PlaybackRouter.skipOrQueueFallback(this, true, playbackCallback);
+            appendDjBubble(
+                    getString(ok ? R.string.fb_skipped_next : R.string.fb_queue_empty_pick),
+                    ok ? Color.rgb(203, 213, 225) : Color.rgb(251, 191, 36));
+            scheduleQuickRefresh();
+        });
+        lyricsBtn = stripButton(getString(R.string.btn_lyrics_off), v -> toggleLyricsOverlay());
 
-        trackStatusView = label(getString(R.string.status_no_active_track), 14, Color.rgb(241, 245, 249));
-        trackStatusView.setSingleLine(true);
-        trackStatusView.setEllipsize(TextUtils.TruncateAt.END);
-        trackStatusView.setTypeface(Typeface.DEFAULT_BOLD);
-        statusCard.addView(trackStatusView);
-        root.addView(statusCard, statusCardLp);
+        LinearLayout.LayoutParams cLp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cLp1.rightMargin = (int) (5 * dp);
+        LinearLayout.LayoutParams cLp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cLp2.rightMargin = (int) (5 * dp);
+        LinearLayout.LayoutParams cLp3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cLp3.rightMargin = (int) (5 * dp);
+        LinearLayout.LayoutParams cLp4 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f);
 
-        // Text DJ input + Pick button
-        root.addView(section(getString(R.string.section_dj_pick)));
-        LinearLayout inputRow = new LinearLayout(this);
-        inputRow.setOrientation(LinearLayout.HORIZONTAL);
-        inputRow.setGravity(Gravity.CENTER_VERTICAL);
+        controlsRow.addView(prevBtn, cLp1);
+        controlsRow.addView(playPauseBtn, cLp2);
+        controlsRow.addView(nextBtn, cLp3);
+        controlsRow.addView(lyricsBtn, cLp4);
+        root.addView(controlsRow);
+
+        // Subtle divider
+        View dividerTop = new View(this);
+        dividerTop.setBackgroundColor(Color.rgb(30, 41, 59));
+        root.addView(dividerTop, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) Math.max(1, dp)));
+
+        // 3. Scrollable conversational chat area
+        chatScroll = new ScrollView(this);
+        chatScroll.setFillViewport(false);
+        chatContainer = new LinearLayout(this);
+        chatContainer.setOrientation(LinearLayout.VERTICAL);
+        chatContainer.setPadding(padH, (int) (14 * dp), padH, (int) (14 * dp));
+        chatScroll.addView(chatContainer);
+        root.addView(chatScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Seed welcome DJ bubble + quick suggestion chips
+        appendDjBubble(getString(R.string.chat_welcome), Color.rgb(241, 245, 249));
+        chatContainer.addView(buildQuickChipsRow(dp));
+
+        // Subtle bottom divider
+        View dividerBottom = new View(this);
+        dividerBottom.setBackgroundColor(Color.rgb(30, 41, 59));
+        root.addView(dividerBottom, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (int) Math.max(1, dp)));
+
+        // 4. Bottom composer bar (input + mic + send)
+        LinearLayout composer = new LinearLayout(this);
+        composer.setOrientation(LinearLayout.HORIZONTAL);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setBackgroundColor(Color.rgb(15, 23, 42));
+        composer.setPadding(padH, (int) (8 * dp), padH, (int) (10 * dp));
 
         queryInput = new EditText(this);
         queryInput.setHint(getString(R.string.hint_dj_input));
         queryInput.setHintTextColor(Color.rgb(100, 116, 139));
         queryInput.setTextColor(Color.rgb(241, 245, 249));
         queryInput.setSingleLine(true);
-        queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        queryInput.setBackgroundTintList(new ColorStateList(
-                new int[][]{
-                        new int[]{android.R.attr.state_focused},
-                        new int[]{}
-                },
-                new int[]{
-                        Color.rgb(56, 189, 248),
-                        Color.rgb(100, 116, 139)
-                }));
+        queryInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        queryInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        queryInput.setPadding((int) (12 * dp), (int) (10 * dp), (int) (12 * dp), (int) (10 * dp));
+        GradientDrawable inputBg = new GradientDrawable();
+        inputBg.setColor(Color.rgb(30, 41, 59));
+        inputBg.setCornerRadius(20 * dp);
+        queryInput.setBackground(inputBg);
         queryInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH
+            if (actionId == EditorInfo.IME_ACTION_SEND
+                    || actionId == EditorInfo.IME_ACTION_SEARCH
                     || actionId == EditorInfo.IME_ACTION_GO
                     || actionId == EditorInfo.IME_ACTION_DONE) {
-                onPickSubmitted();
+                submitFromInput();
                 return true;
             }
             return false;
         });
         LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        inputLp.rightMargin = (int) (8 * dp);
-        inputRow.addView(queryInput, inputLp);
+        inputLp.rightMargin = (int) (6 * dp);
+        composer.addView(queryInput, inputLp);
 
-        pickBtn = smallButton(getString(R.string.btn_pick), Color.rgb(14, 116, 144), v -> onPickSubmitted());
-        inputRow.addView(pickBtn);
-        root.addView(inputRow);
+        micBtn = compactButton("🎤", Color.rgb(30, 41, 59), v -> onMicClicked());
+        micBtn.setContentDescription(getString(R.string.chat_mic_desc));
+        LinearLayout.LayoutParams micLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        micLp.rightMargin = (int) (6 * dp);
+        composer.addView(micBtn, micLp);
 
-        feedbackView = label("", 12, Color.rgb(148, 163, 184));
-        feedbackView.setPadding(0, (int) (6 * dp), 0, 0);
-        root.addView(feedbackView);
+        sendBtn = compactButton(getString(R.string.chat_send), Color.rgb(14, 116, 144), v -> submitFromInput());
+        composer.addView(sendBtn);
+        root.addView(composer);
 
-        // Playback remote controls (4 buttons)
-        root.addView(section(getString(R.string.section_playback_controls)));
-        LinearLayout controlsRow1 = new LinearLayout(this);
-        controlsRow1.setOrientation(LinearLayout.HORIZONTAL);
-
-        Button prevBtn = controlButton(getString(R.string.btn_prev), v -> {
-            boolean ok = PlaybackRouter.skipOrQueueFallback(this, false, playbackCallback);
-            setFeedback(getString(ok ? R.string.fb_skipped_prev : R.string.fb_no_prev),
-                    ok ? Color.rgb(148, 163, 184) : Color.rgb(251, 191, 36));
-            scheduleQuickRefresh();
-        });
-        playPauseBtn = controlButton(getString(R.string.btn_play), v -> {
-            PlaybackRouter.togglePlayPause(this);
-            setFeedback(getString(R.string.fb_toggled_play_pause), Color.rgb(148, 163, 184));
-            scheduleQuickRefresh();
-        });
-        Button nextBtn = controlButton(getString(R.string.btn_next), v -> {
-            boolean ok = PlaybackRouter.skipOrQueueFallback(this, true, playbackCallback);
-            setFeedback(getString(ok ? R.string.fb_skipped_next : R.string.fb_queue_empty_pick),
-                    ok ? Color.rgb(148, 163, 184) : Color.rgb(251, 191, 36));
-            scheduleQuickRefresh();
-        });
-
-        LinearLayout.LayoutParams ctrlLp1 = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        ctrlLp1.rightMargin = (int) (6 * dp);
-        LinearLayout.LayoutParams ctrlLp2 = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        ctrlLp2.rightMargin = (int) (6 * dp);
-        LinearLayout.LayoutParams ctrlLp3 = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-
-        controlsRow1.addView(prevBtn, ctrlLp1);
-        controlsRow1.addView(playPauseBtn, ctrlLp2);
-        controlsRow1.addView(nextBtn, ctrlLp3);
-        root.addView(controlsRow1);
-
-        lyricsBtn = controlButton(getString(R.string.btn_lyrics_off), v -> toggleLyricsOverlay());
-        LinearLayout.LayoutParams lyricsLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lyricsLp.topMargin = (int) (8 * dp);
-        root.addView(lyricsBtn, lyricsLp);
-
-        // Candidate list section
-        candidatesHeader = section(getString(R.string.section_candidates));
-        candidatesHeader.setVisibility(View.GONE);
-        root.addView(candidatesHeader);
-
-        candidatesContainer = new LinearLayout(this);
-        candidatesContainer.setOrientation(LinearLayout.VERTICAL);
-        root.addView(candidatesContainer);
-
-        setContentView(scroll);
+        setContentView(root);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
@@ -255,7 +269,7 @@ public class DjRemoteActivity extends Activity {
                         WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
             }
-            scroll.requestApplyInsets();
+            root.requestApplyInsets();
         }
         refreshNowPlaying();
     }
@@ -272,15 +286,168 @@ public class DjRemoteActivity extends Activity {
     @Override
     protected void onPause() {
         resumed = false;
+        stopVoiceListening();
         mainHandler.removeCallbacks(refreshTick);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        stopVoiceListening();
         mainHandler.removeCallbacksAndMessages(null);
         searchExecutor.shutdownNow();
         super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startVoiceListening();
+            } else {
+                appendDjBubble(getString(R.string.toast_mic_required_for_voice), Color.rgb(251, 191, 36));
+            }
+        }
+    }
+
+    private View buildQuickChipsRow(float dp) {
+        HorizontalScrollView hScroll = new HorizontalScrollView(this);
+        hScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, (int) (4 * dp), 0, (int) (8 * dp));
+
+        int[] chipResIds = new int[]{
+                R.string.chat_chip_chill,
+                R.string.chat_chip_upbeat,
+                R.string.chat_chip_recommend,
+                R.string.chat_chip_lyrics
+        };
+        for (int resId : chipResIds) {
+            String text = getString(resId);
+            Button chip = new Button(this);
+            chip.setText(text);
+            chip.setAllCaps(false);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            chip.setTextColor(Color.rgb(124, 231, 255));
+            chip.setMinHeight(0);
+            chip.setMinimumHeight((int) (34 * dp));
+            chip.setPadding((int) (14 * dp), (int) (6 * dp), (int) (14 * dp), (int) (6 * dp));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.rgb(18, 25, 42));
+            bg.setCornerRadius(18 * dp);
+            bg.setStroke((int) Math.max(1, dp), Color.rgb(56, 189, 248));
+            chip.setBackground(bg);
+            chip.setOnClickListener(v -> submitQuery(text));
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = (int) (8 * dp);
+            row.addView(chip, lp);
+        }
+        hScroll.addView(row);
+        return hScroll;
+    }
+
+    private void appendUserBubble(String text) {
+        float dp = getResources().getDisplayMetrics().density;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setGravity(Gravity.END);
+        TextView tv = label(text, 14, Color.WHITE);
+        tv.setPadding((int) (14 * dp), (int) (10 * dp), (int) (14 * dp), (int) (10 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(14, 116, 144));
+        bg.setCornerRadius(16 * dp);
+        tv.setBackground(bg);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tvLp.leftMargin = (int) (48 * dp);
+        wrap.addView(tv, tvLp);
+
+        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wrapLp.topMargin = (int) (8 * dp);
+        chatContainer.addView(wrap, wrapLp);
+        scrollChatToBottom();
+    }
+
+    private void appendDjBubble(String text, int textColor) {
+        float dp = getResources().getDisplayMetrics().density;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setGravity(Gravity.START);
+        TextView tv = label(text, 14, textColor);
+        tv.setPadding((int) (14 * dp), (int) (10 * dp), (int) (14 * dp), (int) (10 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(18, 25, 42));
+        bg.setCornerRadius(16 * dp);
+        bg.setStroke((int) Math.max(1, dp), Color.rgb(45, 62, 95));
+        tv.setBackground(bg);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tvLp.rightMargin = (int) (40 * dp);
+        wrap.addView(tv, tvLp);
+
+        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wrapLp.topMargin = (int) (8 * dp);
+        chatContainer.addView(wrap, wrapLp);
+        scrollChatToBottom();
+    }
+
+    private void scrollChatToBottom() {
+        chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void onMicClicked() {
+        if (voiceListening) {
+            stopVoiceListening();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+            return;
+        }
+        startVoiceListening();
+    }
+
+    private void startVoiceListening() {
+        voiceListening = true;
+        micBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(220, 38, 38)));
+        appendDjBubble(getString(R.string.chat_listening), Color.rgb(124, 231, 255));
+        voiceInput.startListening(new VoiceInputController.Callback() {
+            @Override
+            public void onFinalText(String text) {
+                mainHandler.post(() -> {
+                    voiceListening = false;
+                    micBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(30, 41, 59)));
+                    if (isDestroyed() || isFinishing()) return;
+                    if (text != null && !text.trim().isEmpty()) {
+                        submitQuery(text.trim());
+                    }
+                });
+            }
+
+            @Override
+            public void onError(int errorCode) {
+                mainHandler.post(() -> {
+                    voiceListening = false;
+                    micBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(30, 41, 59)));
+                });
+            }
+        });
+    }
+
+    private void stopVoiceListening() {
+        if (voiceListening) {
+            voiceListening = false;
+            if (micBtn != null) {
+                micBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(30, 41, 59)));
+            }
+        }
+        if (voiceInput != null) {
+            voiceInput.stop();
+        }
     }
 
     private void openSettings() {
@@ -289,61 +456,81 @@ public class DjRemoteActivity extends Activity {
         startActivity(intent);
     }
 
-    private void onPickSubmitted() {
-        String raw = queryInput.getText() == null ? "" : queryInput.getText().toString();
+    private void submitFromInput() {
+        String raw = queryInput.getText() == null ? "" : queryInput.getText().toString().trim();
+        if (raw.isEmpty()) {
+            appendDjBubble(getString(R.string.fb_enter_query), Color.rgb(251, 191, 36));
+            return;
+        }
+        queryInput.setText("");
+        submitQuery(raw);
+    }
+
+    private void submitQuery(String raw) {
+        String trimmed = raw == null ? "" : raw.trim();
+        if (trimmed.isEmpty()) {
+            return;
+        }
+        appendUserBubble(trimmed);
+
         String apiKey = SecureSettingsStore.getYouTubeApiKey(this);
         boolean hasKey = !apiKey.trim().isEmpty();
-        DjRemoteActionPlanner.Action action = DjRemoteActionPlanner.plan(raw, hasKey);
+        DjRemoteActionPlanner.Action action = DjRemoteActionPlanner.plan(trimmed, hasKey);
 
         switch (action.type) {
             case EMPTY:
-                setFeedback(getString(R.string.fb_enter_query), Color.rgb(251, 191, 36));
+                appendDjBubble(getString(R.string.fb_enter_query), Color.rgb(251, 191, 36));
                 break;
             case PAUSE:
                 PlaybackRouter.setPlaying(this, false);
-                setFeedback(getString(R.string.fb_paused), Color.rgb(148, 163, 184));
+                appendDjBubble(getString(R.string.fb_paused), Color.rgb(203, 213, 225));
                 scheduleQuickRefresh();
                 break;
             case RESUME:
                 PlaybackRouter.setPlaying(this, true);
-                setFeedback(getString(R.string.fb_resumed), Color.rgb(148, 163, 184));
+                appendDjBubble(getString(R.string.fb_resumed), Color.rgb(203, 213, 225));
                 scheduleQuickRefresh();
                 break;
             case NEXT: {
                 boolean ok = PlaybackRouter.skipOrQueueFallback(this, true, playbackCallback);
-                setFeedback(getString(ok ? R.string.fb_skipped_next : R.string.fb_queue_empty), Color.rgb(148, 163, 184));
+                appendDjBubble(
+                        getString(ok ? R.string.fb_skipped_next : R.string.fb_queue_empty_pick),
+                        ok ? Color.rgb(203, 213, 225) : Color.rgb(251, 191, 36));
                 scheduleQuickRefresh();
                 break;
             }
             case PREV: {
                 boolean ok = PlaybackRouter.skipOrQueueFallback(this, false, playbackCallback);
-                setFeedback(getString(ok ? R.string.fb_skipped_prev : R.string.fb_no_prev), Color.rgb(148, 163, 184));
+                appendDjBubble(
+                        getString(ok ? R.string.fb_skipped_prev : R.string.fb_no_prev),
+                        ok ? Color.rgb(203, 213, 225) : Color.rgb(251, 191, 36));
                 scheduleQuickRefresh();
                 break;
             }
             case NOW_PLAYING:
                 refreshNowPlaying();
-                setFeedback(trackStatusView.getText().toString(), Color.rgb(124, 231, 255));
+                appendDjBubble(trackStatusView.getText().toString(), Color.rgb(124, 231, 255));
                 break;
             case KARAOKE_OPEN:
                 showLyricsForCurrentTrack();
                 break;
             case KARAOKE_CLOSE:
                 LyricsOverlayManager.hide(this);
-                setFeedback(getString(R.string.fb_lyrics_hidden), Color.rgb(148, 163, 184));
+                appendDjBubble(getString(R.string.fb_lyrics_hidden), Color.rgb(203, 213, 225));
                 refreshLyricsButton();
                 break;
             case STOP_VOICE:
-                setFeedback(getString(R.string.fb_ready), Color.rgb(148, 163, 184));
+                stopVoiceListening();
+                appendDjBubble(getString(R.string.fb_ready), Color.rgb(203, 213, 225));
                 break;
             case ZERO_KEY_SEARCH: {
-                clearCandidates();
                 boolean launched = PlaybackRouter.playSearchIntent(this, action.query);
                 if (launched) {
-                    setFeedback(getString(R.string.fb_zero_key_opened_fmt, action.query),
+                    LocalTasteStore.recordPlay(this, action.query);
+                    appendDjBubble(getString(R.string.fb_zero_key_opened_fmt, action.query),
                             Color.rgb(124, 231, 255));
                 } else {
-                    setFeedback(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
+                    appendDjBubble(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
                 }
                 break;
             }
@@ -355,8 +542,8 @@ public class DjRemoteActivity extends Activity {
 
     private void searchYouTubeCandidates(String apiKey, String query) {
         int seq = searchSeq.incrementAndGet();
-        pickBtn.setEnabled(false);
-        setFeedback(getString(R.string.fb_searching_fmt, query), Color.rgb(124, 231, 255));
+        sendBtn.setEnabled(false);
+        appendDjBubble(getString(R.string.fb_searching_fmt, query), Color.rgb(124, 231, 255));
 
         searchExecutor.execute(() -> {
             List<YouTubeApiClient.SearchResult> rawResults = YouTubeApiClient.searchMusicVideos(
@@ -372,25 +559,23 @@ public class DjRemoteActivity extends Activity {
                 if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
                     return;
                 }
-                pickBtn.setEnabled(true);
+                sendBtn.setEnabled(true);
                 if (filtered.isEmpty()) {
-                    clearCandidates();
-                    setFeedback(getString(R.string.fb_no_candidates),
-                            Color.rgb(251, 191, 36));
+                    appendDjBubble(getString(R.string.fb_no_candidates), Color.rgb(251, 191, 36));
                     return;
                 }
-                renderCandidates(filtered);
-                setFeedback(getString(R.string.fb_select_candidate_fmt, filtered.size()),
+                appendDjBubble(getString(R.string.fb_select_candidate_fmt, filtered.size()),
                         Color.rgb(74, 222, 128));
+                appendCandidateCards(filtered);
             });
         });
     }
 
-    private void renderCandidates(List<DjQueue.Item> items) {
+    private void appendCandidateCards(List<DjQueue.Item> items) {
         currentCandidates = new ArrayList<>(items);
-        candidatesContainer.removeAllViews();
-        candidatesHeader.setVisibility(View.VISIBLE);
         float dp = getResources().getDisplayMetrics().density;
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
 
         for (int i = 0; i < items.size(); i++) {
             final int index = i;
@@ -416,15 +601,11 @@ public class DjRemoteActivity extends Activity {
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = (int) (8 * dp);
-            candidatesContainer.addView(card, lp);
+            lp.topMargin = (int) (6 * dp);
+            listBox.addView(card, lp);
         }
-    }
-
-    private void clearCandidates() {
-        currentCandidates = Collections.emptyList();
-        candidatesContainer.removeAllViews();
-        candidatesHeader.setVisibility(View.GONE);
+        chatContainer.addView(listBox);
+        scrollChatToBottom();
     }
 
     private void playCandidateAt(int index) {
@@ -437,14 +618,14 @@ public class DjRemoteActivity extends Activity {
         DjQueue.shared().replaceWithFiltered(remaining);
 
         PlaybackRouter.playUrl(this, selected.watchUrl, selected.title, playbackCallback);
-        setFeedback(getString(R.string.fb_launching_fmt, selected.title), Color.rgb(124, 231, 255));
+        appendDjBubble(getString(R.string.fb_launching_fmt, selected.title), Color.rgb(124, 231, 255));
         scheduleQuickRefresh();
     }
 
     private void toggleLyricsOverlay() {
         if (LyricsOverlayManager.isShowing()) {
             LyricsOverlayManager.hide(this);
-            setFeedback(getString(R.string.fb_lyrics_hidden), Color.rgb(148, 163, 184));
+            appendDjBubble(getString(R.string.fb_lyrics_hidden), Color.rgb(203, 213, 225));
         } else {
             showLyricsForCurrentTrack();
         }
@@ -459,7 +640,7 @@ public class DjRemoteActivity extends Activity {
                 ? cur.videoId
                 : PlaybackRouter.getLastLaunchedVideoId();
         LyricsOverlayManager.show(this, title, artist, videoId);
-        setFeedback(getString(R.string.fb_lyrics_requested), Color.rgb(124, 231, 255));
+        appendDjBubble(getString(R.string.fb_lyrics_requested), Color.rgb(124, 231, 255));
         refreshLyricsButton();
     }
 
@@ -501,14 +682,6 @@ public class DjRemoteActivity extends Activity {
         }, 900L);
     }
 
-    private void setFeedback(String text, int color) {
-        feedbackView.setText(text == null ? "" : text);
-        feedbackView.setTextColor(color);
-        if (text != null && !text.isEmpty() && color == Color.rgb(248, 113, 113)) {
-            Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
-        }
-    }
-
     private LinearLayout darkCard(float dp) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -529,23 +702,22 @@ public class DjRemoteActivity extends Activity {
         return tv;
     }
 
-    private TextView section(String text) {
-        TextView tv = label(text, 14, Color.rgb(124, 231, 255));
-        tv.setPadding(0, (int) (14 * getResources().getDisplayMetrics().density), 0, 6);
-        return tv;
-    }
-
-    private Button controlButton(String text, View.OnClickListener click) {
+    private Button stripButton(String text, View.OnClickListener click) {
+        float dp = getResources().getDisplayMetrics().density;
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setTextColor(Color.rgb(241, 245, 249));
         b.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(30, 41, 59)));
+        b.setMinHeight(0);
+        b.setMinimumHeight((int) (36 * dp));
+        b.setPadding((int) (6 * dp), (int) (4 * dp), (int) (6 * dp), (int) (4 * dp));
         b.setOnClickListener(click);
         return b;
     }
 
-    private Button smallButton(String text, int bgColor, View.OnClickListener click) {
+    private Button compactButton(String text, int bgColor, View.OnClickListener click) {
         float dp = getResources().getDisplayMetrics().density;
         Button b = new Button(this);
         b.setText(text);
@@ -553,9 +725,11 @@ public class DjRemoteActivity extends Activity {
         b.setTextColor(Color.rgb(241, 245, 249));
         b.setBackgroundTintList(ColorStateList.valueOf(bgColor));
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setMinWidth(0);
+        b.setMinimumWidth((int) (40 * dp));
         b.setMinHeight(0);
         b.setMinimumHeight((int) (38 * dp));
-        b.setPadding((int) (14 * dp), (int) (4 * dp), (int) (14 * dp), (int) (4 * dp));
+        b.setPadding((int) (12 * dp), (int) (4 * dp), (int) (12 * dp), (int) (4 * dp));
         b.setOnClickListener(click);
         return b;
     }

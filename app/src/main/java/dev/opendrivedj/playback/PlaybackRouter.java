@@ -208,6 +208,7 @@ public final class PlaybackRouter {
         boolean hasSkipPrev = (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0;
         long posMs = trackCtx == null ? 0L : Math.max(0L, trackCtx.positionMs);
 
+        boolean hasNativeNextFallback = c != null && (isPlaying || hasSkipNext);
         PlaybackSkipPolicy.Action decision = PlaybackSkipPolicy.resolve(
                 isPlaying,
                 hasSkipNext,
@@ -215,7 +216,8 @@ public final class PlaybackRouter {
                 posMs,
                 forward,
                 DjQueue.shared().hasNext(),
-                DjQueue.shared().historySize() > 0);
+                DjQueue.shared().historySize() > 0,
+                hasNativeNextFallback);
 
         try {
             switch (decision) {

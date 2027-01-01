@@ -65,6 +65,14 @@ public final class PlaybackSkipPolicyTest {
                 PlaybackSkipPolicy.Action.NONE,
                 PlaybackSkipPolicy.resolve(false, true, true, 0L, true, false, false),
                 "paused forward with empty queue returns NONE");
+        assertEquals(
+                PlaybackSkipPolicy.Action.NATIVE_NEXT,
+                PlaybackSkipPolicy.resolve(true, false, false, 5000L, true, false, false, true),
+                "Brave forward with empty queue falls back to native next recommendation");
+        assertEquals(
+                PlaybackSkipPolicy.Action.QUEUE_NEXT,
+                PlaybackSkipPolicy.resolve(true, false, false, 5000L, true, true, false, true),
+                "Brave forward with queued items still prefers QUEUE_NEXT over fallback");
     }
 
     public static void backwardUsesNativePrevWhenSupported() {

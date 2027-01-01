@@ -40,9 +40,10 @@
             android:resource="@xml/automotive_app_desc" />
 
         <activity
-            android:name=".settings.SettingsActivity"
+            android:name=".dj.DjRemoteActivity"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/app_name"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -51,6 +52,11 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <activity
+            android:name=".settings.SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_title" />
 
         <activity
             android:name=".auto.VoiceDjLaunchActivity"
@@ -72,12 +78,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-
-        <activity
-            android:name=".dj.DjRemoteActivity"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:windowSoftInputMode="adjustResize" />
 
         <service
             android:name=".auto.AutoDjMediaService"

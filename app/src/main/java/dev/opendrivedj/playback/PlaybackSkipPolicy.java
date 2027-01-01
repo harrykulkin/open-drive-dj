@@ -31,11 +31,31 @@ public final class PlaybackSkipPolicy {
             boolean forward,
             boolean hasQueueNext,
             boolean hasQueuePrev) {
+        return resolve(isPlaying, hasSkipNext, hasSkipPrev, positionMs, forward, hasQueueNext, hasQueuePrev, false);
+    }
+
+    /**
+     * Extended decision overload allowing a best-effort native {@code skipToNext()} fallback
+     * when {@code DjQueue} is empty and a player (such as Brave playing YouTube) omits
+     * {@code ACTION_SKIP_TO_NEXT} from its MediaSession bitmask.
+     */
+    public static Action resolve(
+            boolean isPlaying,
+            boolean hasSkipNext,
+            boolean hasSkipPrev,
+            long positionMs,
+            boolean forward,
+            boolean hasQueueNext,
+            boolean hasQueuePrev,
+            boolean hasNativeNextFallback) {
         if (forward) {
             if (isPlaying && hasSkipNext) {
                 return Action.NATIVE_NEXT;
             }
-            return hasQueueNext ? Action.QUEUE_NEXT : Action.NONE;
+            if (hasQueueNext) {
+                return Action.QUEUE_NEXT;
+            }
+            return hasNativeNextFallback ? Action.NATIVE_NEXT : Action.NONE;
         }
         if (isPlaying && hasSkipPrev) {
             return Action.NATIVE_PREV;

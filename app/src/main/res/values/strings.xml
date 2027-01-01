@@ -167,4 +167,14 @@
     <string name="shortcut_ask_dj_short">Ask DJ</string>
     <string name="shortcut_ask_dj_long">Start voice DJ</string>
     <string name="toast_mic_required_for_voice">Grant microphone permission to use voice DJ</string>
+
+    <!-- Conversational Chat UI -->
+    <string name="chat_welcome">What would you like to listen to?</string>
+    <string name="chat_chip_chill">Chill drive</string>
+    <string name="chat_chip_upbeat">Upbeat pop</string>
+    <string name="chat_chip_recommend">Recommend a song</string>
+    <string name="chat_chip_lyrics">Show lyrics</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_mic_desc">Speak to DJ</string>
+    <string name="chat_listening">Listening…</string>
 </resources>
