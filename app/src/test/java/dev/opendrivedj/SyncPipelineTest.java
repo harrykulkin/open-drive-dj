@@ -20,6 +20,8 @@ public final class SyncPipelineTest {
         studioDurationMatchWithinTwoSeconds();
         sponsorBlockParsingAndOffTopicAccumulation();
         ccToLrclibMedianOffsetInference();
+        ccFormat3XmlAndConsensusClusteringForRepeatedChorus();
+        captionTrackSelectionPrefersLanguageAndManual();
         oneTapSnapComputesExactOffset();
         windowIndexMatchesCurrentLine();
     }
@@ -47,6 +49,16 @@ public final class SyncPipelineTest {
     @Test
     public void testCcToLrclibMedianOffsetInference() {
         ccToLrclibMedianOffsetInference();
+    }
+
+    @Test
+    public void testCcFormat3XmlAndConsensusClusteringForRepeatedChorus() {
+        ccFormat3XmlAndConsensusClusteringForRepeatedChorus();
+    }
+
+    @Test
+    public void testCaptionTrackSelectionPrefersLanguageAndManual() {
+        captionTrackSelectionPrefersLanguageAndManual();
     }
 
     @Test
@@ -176,6 +188,50 @@ public final class SyncPipelineTest {
                 lyrics);
         assertTrue(!miss.matched, "insufficient matches returns none");
         assertEquals(0L, miss.offsetMs, "fallback offset is 0");
+    }
+
+    public static void ccFormat3XmlAndConsensusClusteringForRepeatedChorus() {
+        // Real-world YouTube Innertube ANDROID timedtext format="3" (<p t="..."> with <s> spans)
+        String srv3 = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><timedtext format=\"3\"><body>"
+                + "<p t=\"7205\" d=\"1500\">[환호]</p>"
+                + "<p t=\"18340\" d=\"1500\">[음악]</p>"
+                + "<p t=\"22640\" d=\"3000\"><s>손끝 약속은</s><s t=\"500\"> 안 했지만 [음악]</s></p>"
+                + "<p t=\"52680\" d=\"2500\">친절은 범죄야 상냥하게</p>"
+                + "<p t=\"64680\" d=\"2000\">새게 손가락</p>"
+                + "<p t=\"79250\" d=\"2000\">[음악] 제포하겠어</p>"
+                + "<p t=\"116200\" d=\"2500\">습관성 친절은 [음악] 범죄야</p>"
+                + "<p t=\"153400\" d=\"1500\">약속은</p>"
+                + "</body></timedtext>";
+        List<YouTubeCaptionSync.CaptionCue> cues = YouTubeCaptionSync.parseTimedTextXml(srv3);
+        assertEquals(6, cues.size(), "format-3 <p t=...> parsed and pure [환호]/[음악] skipped");
+        assertEquals(22_640L, cues.get(0).startMs, "first lyric cue timestamp in ms");
+
+        List<LrclibLyrics.Line> lyrics = Arrays.asList(
+                new LrclibLyrics.Line(13_170L, "새끼 손가락 건 약속은 안 했지만"),
+                new LrclibLyrics.Line(42_740L, "말했지 습관성 친절은 범죄야"),
+                new LrclibLyrics.Line(56_000L, "새끼 손가락 건 약속은 안 했지만"),
+                new LrclibLyrics.Line(70_590L, "체포하겠어"),
+                new LrclibLyrics.Line(107_060L, "말했지 습관성 친절은 범죄야"));
+
+        YouTubeCaptionSync.OffsetEstimate est = YouTubeCaptionSync.estimateMedianOffset(cues, lyrics);
+        assertTrue(est.matched, "consensus clustering must match repeated-chorus live video");
+        assertTrue(est.anchorCount >= 4, "expected >=4 inlier anchors, got " + est.anchorCount);
+        assertTrue(est.offsetMs >= -10_500L && est.offsetMs <= -8_500L,
+                "expected ~-9.5s offset (not chorus outlier -51.5s), got " + est.offsetMs);
+    }
+
+    public static void captionTrackSelectionPrefersLanguageAndManual() {
+        String json = "{\"captions\":{\"playerCaptionsTracklistRenderer\":{\"captionTracks\":["
+                + "{\"baseUrl\":\"https://yt/en-asr\",\"languageCode\":\"en\",\"kind\":\"asr\"},"
+                + "{\"baseUrl\":\"https://yt/ko-asr\",\"languageCode\":\"ko\",\"kind\":\"asr\"},"
+                + "{\"baseUrl\":\"https://yt/ko-manual\",\"languageCode\":\"ko\"}"
+                + "]}}}";
+        assertEquals("https://yt/ko-manual",
+                YouTubeCaptionSync.extractCaptionBaseUrl(json, "ko"),
+                "prefers manual ko track over ko-asr and en-asr");
+        assertEquals("https://yt/en-asr",
+                YouTubeCaptionSync.extractCaptionBaseUrl(json, "en"),
+                "prefers matching language track when requested");
     }
 
     public static void oneTapSnapComputesExactOffset() {
