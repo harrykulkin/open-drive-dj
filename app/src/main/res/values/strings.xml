@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenDriveDJ</string>
+    <string name="settings_title">OpenDriveDJ Settings</string>
+    <string name="notif_channel_name">Driving DJ</string>
+    <string name="notif_channel_desc">Active Android Auto voice DJ session</string>
+</resources>

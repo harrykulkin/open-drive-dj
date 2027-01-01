@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clean-repo security gate
+        run: bash scripts/check_clean_repo.sh
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Run pure JVM unit tests
+        run: |
+          mkdir -p build/test-classes
+          javac -encoding UTF-8 -d build/test-classes \
+            app/src/main/java/dev/opendrivedj/auto/SkipPress.java \
+            app/src/main/java/dev/opendrivedj/auto/ButtonGuard.java \
+            app/src/main/java/dev/opendrivedj/auto/SttEndpointPolicy.java \
+            app/src/main/java/dev/opendrivedj/lyrics/DescriptionChapterParser.java \
+            app/src/main/java/dev/opendrivedj/lyrics/AaLyricFormatter.java \
+            app/src/main/java/dev/opendrivedj/lyrics/LrclibLyrics.java \
+            app/src/main/java/dev/opendrivedj/dj/DjIntentParser.java \
+            app/src/main/java/dev/opendrivedj/dj/ChannelIdCache.java \
+            app/src/assist/java/dev/opendrivedj/assist/BrowserUnmutePolicy.java \
+            app/src/test/java/dev/opendrivedj/*.java
+          java -cp build/test-classes dev.opendrivedj.OpenDriveDjTestRunner
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build core and assist debug APKs
+        run: gradle assembleCoreDebug assembleAssistDebug --no-daemon

@@ -1,0 +1,144 @@
+package dev.opendrivedj.overlay;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/**
+ * Full-screen landscape passenger karaoke overlay view.
+ */
+public final class FullscreenKaraokeView extends LinearLayout {
+    public interface Listener {
+        void onOffsetDelta(long deltaMs);
+        void onRefresh();
+        void onSwitchToMini();
+        void onClose();
+    }
+
+    private final TextView titleView;
+    private final TextView statusView;
+    private final TextView prevView;
+    private final TextView curView;
+    private final TextView nextView;
+
+    public FullscreenKaraokeView(Context ctx, Listener listener) {
+        super(ctx);
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        int pad = (int) (18 * dp);
+        setOrientation(VERTICAL);
+        setBackgroundColor(Color.rgb(7, 10, 18));
+        setPadding(pad, (int) (12 * dp), pad, (int) (14 * dp));
+
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout meta = new LinearLayout(ctx);
+        meta.setOrientation(VERTICAL);
+        titleView = new TextView(ctx);
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        titleView.setTypeface(Typeface.DEFAULT_BOLD);
+        titleView.setSingleLine(true);
+        titleView.setText("OpenDriveDJ Karaoke");
+
+        statusView = new TextView(ctx);
+        statusView.setTextColor(Color.rgb(148, 163, 184));
+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusView.setSingleLine(true);
+        statusView.setText("Waiting for track...");
+
+        meta.addView(titleView);
+        meta.addView(statusView);
+        top.addView(meta, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+
+        top.addView(chip(ctx, "-2s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(-2000L)));
+        top.addView(chip(ctx, "-0.5s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(-500L)));
+        top.addView(chip(ctx, "+0.5s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(500L)));
+        top.addView(chip(ctx, "+2s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(2000L)));
+        top.addView(chip(ctx, "Mini", Color.rgb(30, 64, 175), v -> listener.onSwitchToMini()));
+        top.addView(chip(ctx, "↻", Color.rgb(30, 41, 59), v -> listener.onRefresh()));
+        top.addView(chip(ctx, "✕", Color.rgb(153, 27, 27), v -> listener.onClose()));
+        addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        LinearLayout stage = new LinearLayout(ctx);
+        stage.setOrientation(VERTICAL);
+        stage.setGravity(Gravity.CENTER);
+        stage.setPadding((int) (16 * dp), (int) (10 * dp), (int) (16 * dp), (int) (10 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(15, 22, 38));
+        bg.setCornerRadius(18 * dp);
+        bg.setStroke((int) Math.max(1, dp), Color.rgb(35, 49, 76));
+        stage.setBackground(bg);
+
+        prevView = new TextView(ctx);
+        prevView.setTextColor(Color.rgb(100, 116, 139));
+        prevView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        prevView.setGravity(Gravity.CENTER);
+        prevView.setMaxLines(2);
+
+        curView = new TextView(ctx);
+        curView.setTextColor(Color.rgb(124, 231, 255));
+        curView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 42);
+        curView.setTypeface(Typeface.DEFAULT_BOLD);
+        curView.setGravity(Gravity.CENTER);
+        curView.setMaxLines(2);
+        curView.setPadding(0, (int) (14 * dp), 0, (int) (14 * dp));
+        curView.setText("Searching lyrics...");
+
+        nextView = new TextView(ctx);
+        nextView.setTextColor(Color.rgb(203, 213, 225));
+        nextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        nextView.setGravity(Gravity.CENTER);
+        nextView.setMaxLines(2);
+
+        stage.addView(prevView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        stage.addView(curView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        stage.addView(nextView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        LayoutParams stageLp = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
+        stageLp.topMargin = (int) (10 * dp);
+        addView(stage, stageLp);
+    }
+
+    public void setHeader(String title, String status) {
+        titleView.setText(title == null ? "" : title);
+        statusView.setText(status == null ? "" : status);
+    }
+
+    public void setLyrics(String prev, String current, String next) {
+        prevView.setText(prev == null ? "" : prev);
+        curView.setText(current == null ? "" : current);
+        nextView.setText(next == null ? "" : next);
+    }
+
+    private static Button chip(Context ctx, String label, int color, View.OnClickListener click) {
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        Button b = new Button(ctx);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setAllCaps(false);
+        b.setPadding((int) (10 * dp), (int) (4 * dp), (int) (10 * dp), (int) (4 * dp));
+        b.setMinHeight(0);
+        b.setMinimumHeight((int) (36 * dp));
+        b.setMinWidth(0);
+        b.setMinimumWidth((int) (42 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(10 * dp);
+        b.setBackground(bg);
+        LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = (int) (6 * dp);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(click);
+        return b;
+    }
+}

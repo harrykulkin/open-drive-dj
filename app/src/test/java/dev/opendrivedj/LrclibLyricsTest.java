@@ -1,0 +1,76 @@
+package dev.opendrivedj;
+
+import dev.opendrivedj.lyrics.LrclibLyrics;
+
+import java.util.List;
+
+import static dev.opendrivedj.TestAssert.assertEquals;
+import static dev.opendrivedj.TestAssert.assertFalse;
+import static dev.opendrivedj.TestAssert.assertTrue;
+
+public final class LrclibLyricsTest {
+    public static void runAll() {
+        normalizesYouTubeTitlesAndSyncsLrcLines();
+        extractsNoisyLiveTitlesAndRanksBySimilarity();
+        cacheRespectsHitAndMissTtl();
+    }
+
+    public static void normalizesYouTubeTitlesAndSyncsLrcLines() {
+        String[] norm = LrclibLyrics.normalizeTrack("아이유 (IU) - 밤편지 [Official MV] - YouTube", "1theK - Topic");
+        assertEquals("밤편지", norm[0], "normalized title");
+        assertEquals("아이유", norm[1], "normalized artist");
+
+        String lrc = "[00:05.00]이 밤 그날의 반딧불을\n[00:10.50]당신의 창 가까이 보낼게요\n[00:16.00]음 사랑한다는 말이에요\n";
+        List<LrclibLyrics.Line> lines = LrclibLyrics.parseLrc(lrc);
+        assertEquals(3, lines.size(), "parsed LRC count");
+
+        LrclibLyrics.Window intro = LrclibLyrics.windowAt(lines, 2000L);
+        assertEquals("이 밤 그날의 반딧불을", intro.next, "intro next line");
+
+        LrclibLyrics.Window mid = LrclibLyrics.windowAt(lines, 11000L);
+        assertEquals("이 밤 그날의 반딧불을", mid.prev, "mid prev line");
+        assertEquals("당신의 창 가까이 보낼게요", mid.current, "mid current line");
+        assertEquals("음 사랑한다는 말이에요", mid.next, "mid next line");
+    }
+
+    public static void extractsNoisyLiveTitlesAndRanksBySimilarity() {
+        LrclibLyrics.Extracted e1 = LrclibLyrics.extractCandidates(
+                "아이유(IU) - 밤편지 (Through the Night) Live Clip [스케치북]",
+                "1theK");
+        assertEquals("밤편지", e1.titles.get(0), "e1 primary title");
+        assertTrue(e1.titles.contains("Through the Night"), "e1 bilingual title");
+        assertEquals("아이유", e1.artists.get(0), "e1 primary artist");
+        assertTrue(e1.artists.contains("IU"), "e1 bilingual artist");
+        assertFalse(e1.artists.contains("1theK"), "e1 channel noise filtered");
+
+        LrclibLyrics.Extracted e2 = LrclibLyrics.extractCandidates(
+                "데이식스(DAY6) '예뻤어' 밴드 라이브 콘서트 [킬링보이스]",
+                "dingo music");
+        assertEquals("예뻤어", e2.titles.get(0), "e2 quoted title");
+        assertTrue(e2.artists.contains("데이식스"), "e2 ko artist");
+        assertTrue(e2.artists.contains("DAY6"), "e2 en artist");
+
+        LrclibLyrics.Extracted e3 = LrclibLyrics.extractCandidates(
+                "우효(OOHYO) - 청춘 (DAY) [Official Audio]",
+                "OOHYO");
+        double rightScore = LrclibLyrics.scoreCandidate(
+                "Youth(DAY)", "OOHYO (우효)", true, 225.0, e3, 260_000L);
+        double wrongScore = LrclibLyrics.scoreCandidate(
+                "청춘", "WrongArtist", true, 225.0, e3, 260_000L);
+        assertTrue(rightScore > wrongScore, "rightScore > wrongScore");
+        assertTrue(rightScore >= 0.85, "rightScore >= 0.85");
+
+        LrclibLyrics.Extracted e4 = LrclibLyrics.extractCandidates("윤하 사건의 지평선 라이브 직캠 4K", "YouTube");
+        double spaceScore = LrclibLyrics.scoreCandidate(
+                "사건의 지평선", "윤하 (YOUNHA)", true, 300.0, e4, 305_000L);
+        assertTrue(spaceScore >= 0.80, "space-separated artist+title score");
+    }
+
+    public static void cacheRespectsHitAndMissTtl() {
+        LrclibLyrics.clearCache();
+        LrclibLyrics.Track tr = new LrclibLyrics.Track("Song", "Artist", List.of(), true);
+        LrclibLyrics.putCache("song|artist", tr, 1_000L);
+        assertTrue(LrclibLyrics.hasFreshEntry("song|artist", 60_000L), "hit fresh at +59s");
+        assertFalse(LrclibLyrics.hasFreshEntry("song|artist", 1_000L + 5 * 60_000L + 1L), "hit expired");
+    }
+}
