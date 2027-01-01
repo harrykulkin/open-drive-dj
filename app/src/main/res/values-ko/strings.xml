@@ -98,7 +98,7 @@
     <string name="status_playing_fmt">재생 중: %1$s</string>
     <string name="status_paused_fmt">일시정지: %1$s</string>
     <string name="section_dj_pick">DJ 선곡 / 명령</string>
-    <string name="hint_dj_input">곡명, 가수 또는 명령어 (예: 다음곡)</string>
+    <string name="hint_dj_input">곡명이나 명령어 입력</string>
     <string name="section_playback_controls">재생 제어</string>
     <string name="section_candidates">검색 결과</string>
     <string name="fb_confirmed_fmt">확인됨: %1$s</string>

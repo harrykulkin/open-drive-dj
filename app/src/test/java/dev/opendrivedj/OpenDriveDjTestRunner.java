@@ -27,6 +27,7 @@ public final class OpenDriveDjTestRunner {
         suites.put("CarConnectionStateTest", CarConnectionStateTest::runAll);
         suites.put("DjRemoteActionPlannerTest", DjRemoteActionPlannerTest::runAll);
         suites.put("LocaleSupportTest", LocaleSupportTest::runAll);
+        suites.put("YouTubeZeroKeyResolverTest", YouTubeZeroKeyResolverTest::runAll);
 
         int passed = 0;
         int failed = 0;

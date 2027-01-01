@@ -98,7 +98,7 @@
     <string name="status_playing_fmt">Playing: %1$s</string>
     <string name="status_paused_fmt">Paused: %1$s</string>
     <string name="section_dj_pick">DJ Pick / Command</string>
-    <string name="hint_dj_input">Song, artist, or command (e.g. next)</string>
+    <string name="hint_dj_input">Ask for a song or command</string>
     <string name="section_playback_controls">Playback Controls</string>
     <string name="section_candidates">Candidates</string>
     <string name="fb_confirmed_fmt">Confirmed: %1$s</string>

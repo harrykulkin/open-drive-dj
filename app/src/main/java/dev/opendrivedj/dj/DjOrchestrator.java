@@ -154,9 +154,19 @@ public final class DjOrchestrator {
                 String baseQuery = intent.query.isEmpty() ? utterance : intent.query;
                 String query = resolveQueryWithTaste(baseQuery, favs);
 
-                // Zero-Key Onboarding: launch native search intent / YouTube search URL when no API key.
+                // Zero-Key Onboarding: resolve first watch URL directly for browser/YouTube targets,
+                // falling back to search results page on network/parse failure.
                 String ytKey = SecureSettingsStore.getYouTubeApiKey(app);
                 if (ytKey.isEmpty()) {
+                    PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
+                    if (target != PlayerTarget.YOUTUBE_MUSIC && target != PlayerTarget.SPOTIFY) {
+                        String directUrl = YouTubeZeroKeyResolver.resolveFirstWatchUrl(query);
+                        if (!directUrl.isEmpty() && PlaybackRouter.isAllowedWatchUrl(directUrl)) {
+                            LocalTasteStore.recordPlay(app, query);
+                            PlaybackRouter.playUrl(app, directUrl, query, overlayCallback(app));
+                            return new Outcome(app.getString(R.string.dj_reply_playing_fmt, query), true);
+                        }
+                    }
                     boolean launched = PlaybackRouter.playSearchIntent(app, query);
                     if (launched) {
                         LocalTasteStore.recordPlay(app, query);

@@ -22,7 +22,6 @@ import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -312,42 +311,50 @@ public class DjRemoteActivity extends Activity {
     }
 
     private View buildQuickChipsRow(float dp) {
-        HorizontalScrollView hScroll = new HorizontalScrollView(this);
-        hScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(0, (int) (4 * dp), 0, (int) (8 * dp));
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(0, (int) (6 * dp), 0, (int) (8 * dp));
 
-        int[] chipResIds = new int[]{
-                R.string.chat_chip_chill,
-                R.string.chat_chip_upbeat,
-                R.string.chat_chip_recommend,
-                R.string.chat_chip_lyrics
+        int[][] rows = new int[][]{
+                new int[]{R.string.chat_chip_chill, R.string.chat_chip_upbeat},
+                new int[]{R.string.chat_chip_recommend, R.string.chat_chip_lyrics}
         };
-        for (int resId : chipResIds) {
-            String text = getString(resId);
-            Button chip = new Button(this);
-            chip.setText(text);
-            chip.setAllCaps(false);
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            chip.setTextColor(Color.rgb(124, 231, 255));
-            chip.setMinHeight(0);
-            chip.setMinimumHeight((int) (34 * dp));
-            chip.setPadding((int) (14 * dp), (int) (6 * dp), (int) (14 * dp), (int) (6 * dp));
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Color.rgb(18, 25, 42));
-            bg.setCornerRadius(18 * dp);
-            bg.setStroke((int) Math.max(1, dp), Color.rgb(56, 189, 248));
-            chip.setBackground(bg);
-            chip.setOnClickListener(v -> submitQuery(text));
+        for (int r = 0; r < rows.length; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < rows[r].length; c++) {
+                String text = getString(rows[r][c]);
+                Button chip = new Button(this);
+                chip.setText(text);
+                chip.setAllCaps(false);
+                chip.setSingleLine(true);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                chip.setTextColor(Color.rgb(124, 231, 255));
+                chip.setMinHeight(0);
+                chip.setMinimumHeight((int) (36 * dp));
+                chip.setPadding((int) (10 * dp), (int) (6 * dp), (int) (10 * dp), (int) (6 * dp));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(Color.rgb(18, 25, 42));
+                bg.setCornerRadius(18 * dp);
+                bg.setStroke((int) Math.max(1, dp), Color.rgb(56, 189, 248));
+                chip.setBackground(bg);
+                chip.setOnClickListener(v -> submitQuery(text));
 
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = (int) (8 * dp);
-            row.addView(chip, lp);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) {
+                    lp.rightMargin = (int) (8 * dp);
+                }
+                row.addView(chip, lp);
+            }
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (r > 0) {
+                rowLp.topMargin = (int) (8 * dp);
+            }
+            grid.addView(row, rowLp);
         }
-        hScroll.addView(row);
-        return hScroll;
+        return grid;
     }
 
     private void appendUserBubble(String text) {
@@ -524,20 +531,53 @@ public class DjRemoteActivity extends Activity {
                 appendDjBubble(getString(R.string.fb_ready), Color.rgb(203, 213, 225));
                 break;
             case ZERO_KEY_SEARCH: {
-                boolean launched = PlaybackRouter.playSearchIntent(this, action.query);
-                if (launched) {
-                    LocalTasteStore.recordPlay(this, action.query);
-                    appendDjBubble(getString(R.string.fb_zero_key_opened_fmt, action.query),
-                            Color.rgb(124, 231, 255));
-                } else {
-                    appendDjBubble(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
-                }
+                launchZeroKeyDirectOrFallback(action.query);
                 break;
             }
             case SEARCH_CANDIDATES:
                 searchYouTubeCandidates(apiKey, action.query);
                 break;
         }
+    }
+
+    private void launchZeroKeyDirectOrFallback(String query) {
+        int seq = searchSeq.incrementAndGet();
+        PlayerTarget target = SecureSettingsStore.getPlayerTarget(this);
+        if (target == PlayerTarget.YOUTUBE_MUSIC || target == PlayerTarget.SPOTIFY) {
+            boolean launched = PlaybackRouter.playSearchIntent(this, query);
+            if (launched) {
+                LocalTasteStore.recordPlay(this, query);
+                appendDjBubble(getString(R.string.fb_zero_key_opened_fmt, query), Color.rgb(124, 231, 255));
+            } else {
+                appendDjBubble(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
+            }
+            return;
+        }
+        sendBtn.setEnabled(false);
+        appendDjBubble(getString(R.string.fb_searching_fmt, query), Color.rgb(124, 231, 255));
+        searchExecutor.execute(() -> {
+            String directUrl = YouTubeZeroKeyResolver.resolveFirstWatchUrl(query);
+            mainHandler.post(() -> {
+                if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
+                    return;
+                }
+                sendBtn.setEnabled(true);
+                if (!directUrl.isEmpty() && PlaybackRouter.isAllowedWatchUrl(directUrl)) {
+                    LocalTasteStore.recordPlay(this, query);
+                    PlaybackRouter.playUrl(this, directUrl, query, playbackCallback);
+                    appendDjBubble(getString(R.string.fb_launching_fmt, query), Color.rgb(74, 222, 128));
+                    scheduleQuickRefresh();
+                } else {
+                    boolean launched = PlaybackRouter.playSearchIntent(this, query);
+                    if (launched) {
+                        LocalTasteStore.recordPlay(this, query);
+                        appendDjBubble(getString(R.string.fb_zero_key_opened_fmt, query), Color.rgb(124, 231, 255));
+                    } else {
+                        appendDjBubble(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
+                    }
+                }
+            });
+        });
     }
 
     private void searchYouTubeCandidates(String apiKey, String query) {
