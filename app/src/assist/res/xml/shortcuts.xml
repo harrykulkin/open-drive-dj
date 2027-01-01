@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="ask_dj"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_ask_dj_short"
+        android:shortcutLongLabel="@string/shortcut_ask_dj_long">
+        <intent
+            android:action="dev.opendrivedj.action.START_VOICE"
+            android:targetPackage="dev.opendrivedj.assist"
+            android:targetClass="dev.opendrivedj.auto.VoiceDjLaunchActivity" />
+    </shortcut>
+</shortcuts>

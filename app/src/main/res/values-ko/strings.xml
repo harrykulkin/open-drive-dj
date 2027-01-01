@@ -114,7 +114,7 @@
     <string name="fb_lyrics_hidden">가사 오버레이를 닫았습니다</string>
     <string name="fb_lyrics_requested">가사 오버레이를 열었습니다</string>
     <string name="fb_ready">준비되었습니다.</string>
-    <string name="fb_zero_key_opened_fmt">키 없이 검색 모드: \"%1$s\" 검색을 열었습니다. 후보 목록을 보려면 설정에서 YouTube API 키를 입력하세요.</string>
+    <string name="fb_zero_key_opened_fmt">\"%1$s\" 검색 목록을 열었습니다. Brave/YouTube 바로 재생·후보 목록은 설정 → 고급 설정에서 YouTube API 키를 입력하거나 재생 앱을 YouTube Music / Spotify로 바꾸세요.</string>
     <string name="fb_launch_search_failed">재생 앱 검색 화면을 열지 못했습니다.</string>
     <string name="fb_searching_fmt">YouTube에서 \"%1$s\" 검색 중...</string>
     <string name="fb_no_candidates">재생 가능한 후보가 없습니다. 검색어나 API 쿼터를 확인하세요.</string>
@@ -157,9 +157,14 @@
     <string name="dj_reply_lyrics_close">가사 오버레이를 닫습니다.</string>
     <string name="dj_reply_now_playing_fmt">지금 나오는 곡은 %1$s 입니다.</string>
     <string name="dj_reply_nothing_playing">지금 재생 중인 곡이 없습니다.</string>
-    <string name="dj_reply_zero_key_fmt">API 키 없이 %1$s 검색을 엽니다.</string>
+    <string name="dj_reply_zero_key_fmt">%1$s 검색 목록을 엽니다. 바로 재생하려면 설정에서 YouTube API 키를 추가해 주세요.</string>
     <string name="dj_reply_search_failed">재생 앱 검색을 열지 못했습니다. 자동 재생은 설정에서 YouTube API 키를 추가해 주세요.</string>
     <string name="dj_reply_not_found_fmt">%1$s에 맞는 곡을 찾지 못했습니다.</string>
     <string name="dj_reply_playing_fmt">%1$s 재생합니다.</string>
     <string name="dj_reply_help">노래 틀어줘, 다음곡, 가사 보여줘처럼 말해 보세요.</string>
+
+    <!-- Home screen voice DJ alias & static shortcut -->
+    <string name="shortcut_ask_dj_short">DJ 부르기</string>
+    <string name="shortcut_ask_dj_long">음성 DJ 바로 시작</string>
+    <string name="toast_mic_required_for_voice">음성 DJ를 쓰려면 마이크 권한을 허용해 주세요</string>
 </resources>

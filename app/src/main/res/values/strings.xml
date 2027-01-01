@@ -114,7 +114,7 @@
     <string name="fb_lyrics_hidden">Lyrics overlay hidden</string>
     <string name="fb_lyrics_requested">Lyrics overlay requested</string>
     <string name="fb_ready">Ready.</string>
-    <string name="fb_zero_key_opened_fmt">Zero-key mode: opened search for \"%1$s\". Add a YouTube API key in Settings for candidate lists.</string>
+    <string name="fb_zero_key_opened_fmt">Opened search for \"%1$s\". For direct auto-play &amp; candidate lists in Brave/YouTube, add a YouTube API key in Settings → Advanced Settings (or switch Player Target to YouTube Music / Spotify).</string>
     <string name="fb_launch_search_failed">Could not launch player search intent.</string>
     <string name="fb_searching_fmt">Searching YouTube for \"%1$s\"...</string>
     <string name="fb_no_candidates">No playable candidates found. Check query or API quota.</string>
@@ -157,9 +157,14 @@
     <string name="dj_reply_lyrics_close">Closing lyrics overlay.</string>
     <string name="dj_reply_now_playing_fmt">Now playing %1$s</string>
     <string name="dj_reply_nothing_playing">Nothing is playing right now.</string>
-    <string name="dj_reply_zero_key_fmt">Searching %1$s without an API key.</string>
+    <string name="dj_reply_zero_key_fmt">Opening search for %1$s. Add a YouTube API key in Settings for direct auto-play.</string>
     <string name="dj_reply_search_failed">Could not open player search. Add a YouTube API key in Settings for auto-play.</string>
     <string name="dj_reply_not_found_fmt">Could not find a matching track for %1$s</string>
     <string name="dj_reply_playing_fmt">Playing %1$s</string>
     <string name="dj_reply_help">Try asking to play a song, skip, or open lyrics.</string>
+
+    <!-- Home screen voice DJ alias & static shortcut -->
+    <string name="shortcut_ask_dj_short">Ask DJ</string>
+    <string name="shortcut_ask_dj_long">Start voice DJ</string>
+    <string name="toast_mic_required_for_voice">Grant microphone permission to use voice DJ</string>
 </resources>
