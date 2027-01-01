@@ -51,6 +51,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * compact playback controls, voice mic input, and a gear icon to open Settings.
  */
 public class DjRemoteActivity extends Activity {
+    public static final String ACTION_ASK_DJ = DjRemoteActionPlanner.ACTION_ASK_DJ;
+    public static final String EXTRA_QUERY = DjRemoteActionPlanner.EXTRA_QUERY;
     private static final long REFRESH_INTERVAL_MS = 2000L;
     private static final int REQ_RECORD_AUDIO = 201;
 
@@ -271,6 +273,32 @@ public class DjRemoteActivity extends Activity {
             root.requestApplyInsets();
         }
         refreshNowPlaying();
+        handleIncomingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent);
+    }
+
+    private void handleIncomingIntent(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String query = DjRemoteActionPlanner.extractQuery(
+                intent.getStringExtra(EXTRA_QUERY),
+                intent.getStringExtra(Intent.EXTRA_TEXT));
+        if (query.isEmpty() && intent.getData() != null) {
+            query = DjRemoteActionPlanner.extractQueryFromUri(intent.getDataString());
+        }
+        if (!query.isEmpty()) {
+            intent.removeExtra(EXTRA_QUERY);
+            intent.removeExtra(Intent.EXTRA_TEXT);
+            intent.setData(null);
+            submitQuery(query);
+        }
     }
 
     @Override

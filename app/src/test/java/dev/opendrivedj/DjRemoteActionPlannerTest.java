@@ -17,6 +17,7 @@ public final class DjRemoteActionPlannerTest {
         plansSearchVsZeroKey();
         filtersCandidatesAndBuildsRemainingQueue();
         formatsTrackAndButtonLabels();
+        extractsQueryFromExtras();
     }
 
     @Test
@@ -37,6 +38,11 @@ public final class DjRemoteActionPlannerTest {
     @Test
     public void testFormatsTrackAndButtonLabels() {
         formatsTrackAndButtonLabels();
+    }
+
+    @Test
+    public void testExtractsQueryFromExtras() {
+        extractsQueryFromExtras();
     }
 
     public static void plansEmptyAndTransportCommands() {
@@ -116,5 +122,39 @@ public final class DjRemoteActionPlannerTest {
 
         assertEquals("Lyrics: ON", DjRemoteActionPlanner.formatLyricsToggleLabel(true), "lyrics on label");
         assertEquals("Lyrics: OFF", DjRemoteActionPlanner.formatLyricsToggleLabel(false), "lyrics off label");
+    }
+
+    public static void extractsQueryFromExtras() {
+        assertEquals("dev.opendrivedj.action.ASK_DJ",
+                DjRemoteActionPlanner.ACTION_ASK_DJ, "ask dj action constant");
+        assertEquals("dev.opendrivedj.extra.QUERY",
+                DjRemoteActionPlanner.EXTRA_QUERY, "extra query constant");
+        assertEquals("city pop",
+                DjRemoteActionPlanner.extractQuery("  city pop  ", "ignored fallback"),
+                "prefer EXTRA_QUERY over EXTRA_TEXT");
+        assertEquals("drive music",
+                DjRemoteActionPlanner.extractQuery("   ", "  drive music  "),
+                "fallback to EXTRA_TEXT when EXTRA_QUERY blank");
+        assertEquals("night jazz",
+                DjRemoteActionPlanner.extractQuery(null, "night jazz"),
+                "fallback to EXTRA_TEXT when EXTRA_QUERY null");
+        assertEquals("",
+                DjRemoteActionPlanner.extractQuery(null, "   "),
+                "empty when both absent or blank");
+        assertEquals("드라이브 신나는 노래",
+                DjRemoteActionPlanner.extractQueryFromUri("opendrivedj://ask?q=%EB%93%9C%EB%9D%BC%EC%9D%B4%EB%B8%8C+%EC%8B%A0%EB%82%98%EB%8A%94+%EB%85%B8%EB%9E%98"),
+                "decode utf-8 URI query");
+        assertEquals("upbeat pop",
+                DjRemoteActionPlanner.extractQueryFromUri("opendrivedj://ask?q=upbeat pop"),
+                "plain space URI query");
+        assertEquals("night drive",
+                DjRemoteActionPlanner.extractQueryFromUri("opendrivedj://ask?query=night%20drive#top"),
+                "query param alias with fragment");
+        assertEquals("",
+                DjRemoteActionPlanner.extractQueryFromUri("opendrivedj://ask"),
+                "empty URI without query");
+        assertEquals("",
+                DjRemoteActionPlanner.extractQueryFromUri("https://example.com/?q=ignored"),
+                "ignore non-opendrivedj scheme");
     }
 }

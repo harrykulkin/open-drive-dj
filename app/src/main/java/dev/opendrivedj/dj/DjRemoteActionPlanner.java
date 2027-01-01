@@ -11,6 +11,9 @@ import java.util.List;
  * Keeps UI action routing, candidate filtering, and track status formatting testable without Android.
  */
 public final class DjRemoteActionPlanner {
+    public static final String ACTION_ASK_DJ = "dev.opendrivedj.action.ASK_DJ";
+    public static final String EXTRA_QUERY = "dev.opendrivedj.extra.QUERY";
+
     public enum ActionType {
         EMPTY,
         SEARCH_CANDIDATES,
@@ -36,6 +39,69 @@ public final class DjRemoteActionPlanner {
     }
 
     private DjRemoteActionPlanner() {
+    }
+
+    /**
+     * Extracts a direct DJ query string from intent extras, preferring {@link #EXTRA_QUERY}
+     * and falling back to {@code android.intent.extra.TEXT}. Returns an empty string when absent.
+     */
+    public static String extractQuery(String extraQuery, String extraText) {
+        if (extraQuery != null) {
+            String q = extraQuery.trim();
+            if (!q.isEmpty()) {
+                return q;
+            }
+        }
+        if (extraText != null) {
+            String t = extraText.trim();
+            if (!t.isEmpty()) {
+                return t;
+            }
+        }
+        return "";
+    }
+
+    /**
+     * Extracts a direct DJ query string from an {@code opendrivedj://ask?q=...} URI.
+     * Supports {@code q}, {@code query}, and {@code text} query parameters.
+     */
+    public static String extractQueryFromUri(String rawUri) {
+        if (rawUri == null) {
+            return "";
+        }
+        String uri = rawUri.trim();
+        if (!uri.toLowerCase(java.util.Locale.ROOT).startsWith("opendrivedj://")) {
+            return "";
+        }
+        int qIdx = uri.indexOf('?');
+        if (qIdx < 0 || qIdx + 1 >= uri.length()) {
+            return "";
+        }
+        String queryPart = uri.substring(qIdx + 1);
+        int hashIdx = queryPart.indexOf('#');
+        if (hashIdx >= 0) {
+            queryPart = queryPart.substring(0, hashIdx);
+        }
+        for (String pair : queryPart.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            String key = pair.substring(0, eq).trim();
+            if ("q".equals(key) || "query".equals(key) || "text".equals(key)) {
+                String rawVal = pair.substring(eq + 1);
+                String decoded;
+                try {
+                    decoded = java.net.URLDecoder.decode(rawVal, "UTF-8").trim();
+                } catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) {
+                    decoded = rawVal.trim();
+                }
+                if (!decoded.isEmpty()) {
+                    return decoded;
+                }
+            }
+        }
+        return "";
     }
 
     /**
