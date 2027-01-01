@@ -2,16 +2,16 @@
 
 # OpenDriveDJ
 
-**~172 KB, 외부 의존성 0개, 프라이버시 우선 Android Auto 음성 DJ & 실시간 싱크 가사 오버레이**
+**~259 KB, 외부 의존성 0개, 프라이버시 우선 Android Auto 음성 DJ & 실시간 싱크 가사 오버레이**
 
-*유튜브·Brave·YouTube Music·Spotify 드라이빙을 위한 핸들 음성 DJ + 모음집 챕터 & 1시간 반복곡까지 싱크되는 실시간 가라오케*
+*유튜브·Brave·YouTube Music·Spotify 드라이빙을 위한 핸들 음성 DJ + 모음집 챕터·비음악 인트로·1시간 반복곡까지 싱크되는 실시간 가라오케*
 
 [English](README.md) · [한국어](README.ko.md) · [Privacy](PRIVACY.md)
 
 [![CI](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml/badge.svg)](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/Runtime_Deps-0-brightgreen.svg)](#왜-opendrivedj인가요)
-[![APK Size](https://img.shields.io/badge/Core_Debug_APK-~172_KB-informational.svg)](#왜-opendrivedj인가요)
+[![APK Size](https://img.shields.io/badge/Core_Debug_APK-~259_KB-informational.svg)](#왜-opendrivedj인가요)
 [![Android API](https://img.shields.io/badge/Android-API_26--35-3DDC84.svg)](#빌드-및-검증)
 
 </div>
@@ -23,15 +23,15 @@
 차에서 유튜브나 브라우저(Brave 등)로 음악을 들을 때 누구나 한 번쯤 겪는 세 가지 불편이 있습니다.
 1. 모바일 브라우저에서는 핸들 **다음곡 / 이전곡** 버튼이 제대로 안 먹히거나 대기열이 끊깁니다.
 2. 음성 DJ를 쓰려면 특정 플랫폼 구독이나 150MB 넘는 무거운 앱, 계정 연동·클라우드 서버가 필요합니다.
-3. 일반 가사 앱은 **유튜브 모음집(플레이리스트 영상)**이나 **1시간 반복 재생 영상**에서 가사 싱크가 완전히 망가집니다.
+3. 일반 가사 앱은 **유튜브 모음집(플레이리스트 영상)**, **MV 인트로/중간 스킷**, **1시간 반복 재생 영상**에서 가사 싱크가 완전히 망가집니다.
 
-**OpenDriveDJ**는 이 세 가지를 **외부 런타임 라이브러리 0개**, **~172 KB 순수 Java 17 + Android SDK** 앱 하나로 해결합니다. 로그인·클라우드 백엔드·트래커가 없으며, 기본 `core` 빌드에는 **접근성(Accessibility) 권한이 단 하나도 없습니다**.
+**OpenDriveDJ**는 이 세 가지를 **외부 런타임 라이브러리 0개**, **~259 KB 순수 Java 17 + Android SDK** 앱 하나로 해결합니다. 로그인·클라우드 백엔드·트래커가 없으며, 기본 `core` 빌드에는 **접근성(Accessibility) 권한이 단 하나도 없습니다**.
 
-- **API 키 없이 즉시 시작 (Zero-Key 모드)**: 설치 직후 키 설정 없이도 음성/텍스트 요청으로 Brave·YouTube Music·YouTube·Spotify 검색을 바로 실행합니다.
-- **필요할 때만 확장하는 BYOK**: 본인 소유의 YouTube Data API v3 키나 OpenAI 호환 / Gemini REST API 키를 넣으면 자동 재생, 5곡 스마트 대기열(`DjQueue`), AI 다중 쿼리 DJ 선곡, 댓글 선곡표까지 확장됩니다(모든 키는 기기 내 `AndroidKeyStore` AES-256-GCM으로 암호화).
-- **실전 유튜브 드라이빙에 맞춘 가사 엔진**: 영상 설명란 챕터(`[n/N]`)와 댓글 타임스탬프 선곡표를 파싱해 모음집 속 곡이 바뀔 때마다 가사를 자동 전환하고, **1시간 반복곡은 모듈로(%) 싱크**로 45분째에도 정확하게 가사를 맞춥니다.
-- **운전 중 한눈에 보는 미니바 + 동승자 가로 전체화면 노래방**: 반투명 드래그 미니바, 동승자용 대형 42sp 전체화면 가라오케(`-2s / -0.5s / +0.5s / +2s` 실시간 싱크 미세조정), Android Auto Now Playing 자막 미러링까지 지원합니다.
-- **한국어(`ko-KR`) & 영어 정식 지원**: 설정/리모컨/가라오케/Android Auto UI, 음성 인식(STT), TTS 음성 응답(기본 엔진 미지원 시 Google TTS 자동 폴백)까지 한국어를 완벽 지원합니다.
+- **API 키 없이 즉시 시작 (Zero-Key 바로 재생)**: `YouTubeZeroKeyResolver`(`O(N)` 파서·캐시·워치독 폴백)가 YouTube 첫 결과를 찾아 Brave/브라우저에서 바로 재생하거나, YouTube Music·Spotify 검색을 즉시 실행합니다.
+- **필요할 때만 확장하는 BYOK**: 본인 소유의 YouTube Data API v3 키나 OpenAI 호환 / Gemini REST API 키를 넣으면 대화형 채팅 내 AI 선곡·멘트(`DjLlmClient.planFromUtterance()`), 자동 재생, 5곡 스마트 대기열(`DjQueue`), 댓글 선곡표까지 확장됩니다(모든 키는 기기 내 `AndroidKeyStore` AES-256-GCM으로 암호화).
+- **4-Tier 무서버 자동 가사 싱크**: 로컬 캐시(`SyncOffsetStore`: `videoId` 우선 / `artist|title|durationBucket` 복합키), 스튜디오 음원 길이 판별(`±2s`), **SponsorBlock `music_offtopic`** 비음악 구간 보정, **YouTube CC → LRCLIB** 중앙값 앵커 역산(CC 텍스트 미표시), **1-Tap 스냅**(가사 줄 탭 시 즉시 저장)을 결합했습니다.
+- **운전 중 한눈에 보는 미니바 + 동승자 가로 전체화면 노래방**: 반투명 드래그 미니바, 동승자용 대형 42sp 전체화면 가라오케(`-2s / -0.5s / +0.5s / +2s` 및 가사 줄 탭 스냅), Android Auto Now Playing 자막 미러링까지 지원합니다.
+- **한국어(`ko-KR`) & 영어 정식 지원**: 설정/채팅 런처/가라오케/Android Auto UI, 음성 인식(STT), TTS 음성 응답(기본 엔진 미지원 시 Google TTS 자동 폴백)까지 한국어를 완벽 지원합니다.
 
 ---
 
@@ -54,11 +54,20 @@
 
 ### 3. 반투명 플로팅 미니바 & 동승자 전체화면 가라오케
 - **플로팅 미니바 (`MiniFloatingLyricBar`)**: 내비게이션·다른 앱 위에 85% 반투명 다크 바 형태로 띄워 현재/다음 2줄 가사, 챕터·반복 배지, 컨트롤(`⏮ / ⏯ / ⏭ / ⤢ / ✕`)을 제공합니다. 세로 드래그 위치도 자동 기억합니다.
-- **동승자 가로 전체화면 가라오케 (`FullscreenKaraokeView`)**: 42sp 대형 현재 가사와 이전/다음 줄 미리보기, 노치/상태바 안전 여백, 실시간 싱크 보정 칩(`-2s`, `-0.5s`, `+0.5s`, `+2s`)을 제공합니다.
+- **동승자 가로 전체화면 가라오케 (`FullscreenKaraokeView`)**: 42sp 대형 현재 가사와 이전/다음 줄 미리보기, 노치/상태바 안전 여백, 실시간 싱크 보정 칩(`-2s`, `-0.5s`, `+0.5s`, `+2s`), **1-Tap 스냅**(가사 줄 탭 시 즉시 보정·저장)을 제공합니다.
 - **Android Auto 가사 자막 미러링**: 재생 중인 현재 가사 줄을 Android Auto Now Playing 부제목으로 띄울 수 있습니다(옵션).
 
-### 4. 비운전용 네이티브 DJ 리모컨 (`DjRemoteActivity`)
-- 추가 포트나 외부 서버 없이 앱 안에서 바로 곡명·가수·명령어를 입력하고, 검색 후보 리스트에서 원하는 영상을 고르거나 재생/가사 오버레이를 제어할 수 있습니다.
+### 4. 대화형 DJ 채팅 런처 · 바로가기 · 딥링크 (`DjRemoteActivity`)
+- 앱을 열면 곧바로 다크 **대화형 DJ 채팅 화면**(빠른 칩: *드라이브 Chill*, *신나는 팝*, *노래 추천*, *가사 보여줘*, 마이크 음성 입력, 인라인 후보 카드, 상단 재생 컨트롤, 우측 설정 기어)이 열립니다.
+- **BYOK LLM 채팅 연동**: OpenAI 호환 / Gemini API 키를 넣으면 `DjLlmClient.planFromUtterance()`가 요청을 다듬어 AI DJ 멘트 버블과 함께 선곡을 실행합니다(키 없음/실패 시 자동으로 일반 검색 폴백).
+- **직접 호출 & 딥링크**: 홈 화면 **DJ 부르기** 바로가기, `dev.opendrivedj.action.ASK_DJ`(`EXTRA_QUERY`), `opendrivedj://ask?q=...` 딥링크를 **별도 포트·서버 없이** 지원합니다.
+
+### 5. 4-Tier 무서버 자동 가사 싱크
+- **Tier 0 (`SyncOffsetStore`)**: `videoId` 우선, 외부 Brave `MediaSession` 곡은 `(artist|title|durationBucket)` 복합키로 로컬 영구 저장(다중 앵커 확장 구조).
+- **Tier 1-① (스튜디오 길이 판별)**: `|영상 길이 - LRCLIB 길이| <= 2,000ms`이면 기본 `offset = 0`.
+- **Tier 1-② (`SponsorBlockClient` `music_offtopic`)**: 인트로·중간 스킷·아웃트로 비음악 구간을 빼서 음악 경과시간을 자동 계산(2.5s 타임아웃, 404 정상 빈값 캐시).
+- **Tier 1-③ (`YouTubeCaptionSync`)**: YouTube `timedtext` 자막과 LRCLIB 가사를 fuzzy 매칭해 중앙값 오프셋을 조용히 역산(CC 텍스트 미표시).
+- **Tier 3 (1-Tap 스냅)**: 전체화면 가라오케에서 가사 줄을 탭하면 즉시 `offset = lineTimeMs - baseMusicPosMs`로 고정·저장(`±0.5s`/`±2s` 버튼도 자동 저장).
 
 ---
 
@@ -84,8 +93,8 @@
 
 | 플레이버 | 패키지명 | Debug APK 크기 | 접근성 권한 | 용도 |
 | --- | --- | :---: | :---: | --- |
-| **`core`** *(기본)* | `dev.opendrivedj` | **~172 KB** | **없음 (0개)** | Android Auto 음성 DJ, 싱크 가사, 미니바/가라오케, DJ 리모컨 전체 기능 |
-| **`assist`** *(선택)* | `dev.opendrivedj.assist` | **~177 KB** | `BIND_ACCESSIBILITY_SERVICE` | 브라우저 유튜브 재생 시 *"음소거 해제(Tap to unmute)"* 버튼 자동 탭 전용 |
+| **`core`** *(기본)* | `dev.opendrivedj` | **~259 KB** | **없음 (0개)** | Android Auto 음성 DJ, 싱크 가사, 미니바/가라오케, 대화형 DJ 채팅 런처 전체 기능 |
+| **`assist`** *(선택)* | `dev.opendrivedj.assist` | **~264 KB** | `BIND_ACCESSIBILITY_SERVICE` | 브라우저 유튜브 재생 시 *"음소거 해제(Tap to unmute)"* 자동 탭 + 해제 확인 후 **가사 오버레이 자동 표시** |
 
 ---
 

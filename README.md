@@ -2,16 +2,16 @@
 
 # OpenDriveDJ
 
-**~172 KB, zero-dependency, privacy-first Android Auto voice DJ & real-time synced karaoke lyrics overlay.**
+**~259 KB, zero-dependency, privacy-first Android Auto voice DJ & real-time synced karaoke lyrics overlay.**
 
-*Hands-free steering-wheel voice DJ + live synced lyrics for YouTube, Brave, YouTube Music, and Spotify — even on compilation mixes and 1-hour loops.*
+*Hands-free steering-wheel voice DJ + live synced lyrics for YouTube, Brave, YouTube Music, and Spotify — even on compilation mixes, music videos with intros/skits, and 1-hour loops.*
 
 [English](README.md) · [한국어](README.ko.md) · [Privacy](PRIVACY.md)
 
 [![CI](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml/badge.svg)](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/Runtime_Deps-0-brightgreen.svg)](#why-opendrivedj)
-[![APK Size](https://img.shields.io/badge/Core_Debug_APK-~172_KB-informational.svg)](#why-opendrivedj)
+[![APK Size](https://img.shields.io/badge/Core_Debug_APK-~259_KB-informational.svg)](#why-opendrivedj)
 [![Android API](https://img.shields.io/badge/Android-API_26--35-3DDC84.svg)](#build--verify)
 
 </div>
@@ -23,14 +23,14 @@
 Listening to YouTube or browser-based music in the car usually breaks down in three frustrating ways:
 1. Steering-wheel **Next / Prev** buttons fail or lose queue context in mobile browsers like Brave.
 2. Voice DJ requests lock you into one cloud subscription, or force heavy 150 MB+ apps with trackers.
-3. Synced lyrics apps fall apart on **multi-song compilation mixes** and **1-hour loop videos**.
+3. Synced lyrics apps fall apart on **multi-song compilation mixes**, **MV intros / mid-song skits**, and **1-hour loop videos**.
 
-**OpenDriveDJ** solves all three in a **~172 KB pure Java 17 + Android SDK app** with **zero external runtime dependencies**, **zero login**, **zero telemetry**, and **zero accessibility permissions** in the default `core` build.
+**OpenDriveDJ** solves all three in a **~259 KB pure Java 17 + Android SDK app** with **zero external runtime dependencies**, **zero login**, **zero telemetry**, and **zero accessibility permissions** in the default `core` build.
 
-- **Works out of the box (Zero-Key Mode)**: No API keys required to start — voice or text requests launch search directly in your preferred player.
-- **Optional BYOK Superpowers**: Bring your own YouTube Data API v3 key and/or OpenAI-compatible or Gemini REST API key (encrypted on-device with `AndroidKeyStore` AES-256-GCM) for auto-play, smart 5-track queuing, AI multi-query DJ planning, and compilation tracklists.
-- **Built for Real YouTube Listening**: Parses YouTube description chapters (`[n/N]`) and opt-in comment tracklists, and uses **modulo timestamp syncing** so lyrics stay locked in sync even 45 minutes into a 1-hour loop video.
-- **Driver-Safe Glanceability + Passenger Karaoke**: Draggable translucent mini-bar, expandable landscape fullscreen karaoke with live sync offset tuning (`-2s / -0.5s / +0.5s / +2s`), and optional Android Auto Now Playing subtitle mirroring.
+- **Works out of the box (Zero-Key Mode)**: No API keys required to start — `YouTubeZeroKeyResolver` opens the first organic YouTube watch URL directly in Brave/browser (with an `O(N)` scanner, watchdog, and search fallback), or launches search in YouTube Music / Spotify.
+- **Optional BYOK Superpowers**: Bring your own YouTube Data API v3 key and/or OpenAI-compatible or Gemini REST API key (encrypted on-device with `AndroidKeyStore` AES-256-GCM) for auto-play, smart 5-track queuing, AI multi-query DJ planning & spoken intros inside the chat launcher, and compilation tracklists.
+- **4-Tier Auto Lyrics Sync (Serverless)**: Combines local offset cache (`SyncOffsetStore`, `videoId` or `artist|title|durationBucket`), studio duration detection (`±2s`), **SponsorBlock `music_offtopic`** non-music segment compensation, **YouTube CC → LRCLIB** median anchor inference (without displaying CC text), and **1-Tap Snap** in fullscreen karaoke.
+- **Driver-Safe Glanceability + Passenger Karaoke**: Draggable translucent mini-bar, expandable landscape fullscreen karaoke with live sync offset tuning (`-2s / -0.5s / +0.5s / +2s` + tap any line to snap & save), and optional Android Auto Now Playing subtitle mirroring.
 - **Verifiably Minimal & Private**: No cloud backend, ephemeral in-memory lyrics only (never written to disk), and an automated CI security gate (`scripts/check_clean_repo.sh`).
 
 ---
@@ -54,11 +54,20 @@ Listening to YouTube or browser-based music in the car usually breaks down in th
 
 ### 3. Floating Mini-Bar & Fullscreen Passenger Karaoke
 - **Floating Mini-Bar (`MiniFloatingLyricBar`)**: 85% translucent dark slate overlay with 2-line synced lyrics (current + next), chapter/loop badge, remembered vertical drag position, and one-tap controls (`⏮ / ⏯ / ⏭ / ⤢ / ✕`).
-- **Fullscreen Karaoke (`FullscreenKaraokeView`)**: High-contrast 42sp active lyric line with previous/next preview, cutout/system-bar inset safety for landscape passenger use, and live timing chips (`-2s`, `-0.5s`, `+0.5s`, `+2s`).
+- **Fullscreen Karaoke (`FullscreenKaraokeView`)**: High-contrast 42sp active lyric line with previous/next preview, cutout/system-bar inset safety for landscape passenger use, live timing chips (`-2s`, `-0.5s`, `+0.5s`, `+2s`), and **1-Tap Snap** (tap any lyric line to align & persist the offset locally).
 - **Android Auto Subtitle Mirroring**: Optionally mirrors the active lyric line to the Android Auto Now Playing subtitle.
 
-### 4. Native DJ Remote (`DjRemoteActivity`)
-- Non-driving companion screen built right into the app — type a song, artist, or command, pick from search candidates, control playback (`Prev / Play-Pause / Next`), and toggle lyrics with **zero extra ports or external servers**.
+### 4. Conversational DJ Chat Launcher, Shortcut & Deep Link (`DjRemoteActivity`)
+- Opens directly into a minimal dark **DJ chat interface** with welcome message, quick suggestion chips (*Chill drive*, *Upbeat pop*, *Recommend a song*, *Show lyrics*), voice mic button, inline candidate cards, compact playback strip, and a gear icon for Settings.
+- **BYOK LLM Chat Planning**: When an OpenAI-compatible or Gemini API key is configured, `DjLlmClient.planFromUtterance()` powers natural-language query refinement and displays a short AI DJ reply bubble (falls back seamlessly to direct search if unconfigured or unreachable).
+- **Direct Intent & Deep Link**: Supports `dev.opendrivedj.action.ASK_DJ` (`EXTRA_QUERY`), home-screen **Ask DJ** shortcut, and `opendrivedj://ask?q=...` deep links with **zero extra ports or external servers**.
+
+### 5. 4-Tier Serverless Auto Lyrics Sync
+- **Tier 0 (`SyncOffsetStore`)**: Persistent local cache keyed by `videoId` (or `artist|title|durationBucket` composite key for external Brave `MediaSession` tracks) with an extensible multi-anchor model.
+- **Tier 1-① (Studio Duration Match)**: Automatically assumes `offset = 0` when `|videoDuration - lrclibDuration| <= 2,000ms`.
+- **Tier 1-② (`SponsorBlockClient` `music_offtopic`)**: Fetches non-music intro/skit/outro segments (2.5s timeout, 404 cached empty) and computes music-only elapsed time.
+- **Tier 1-③ (`YouTubeCaptionSync`)**: Fuzzy-matches YouTube `timedtext` cues against LRCLIB lines to infer a median offset silently (never displays CC text on screen).
+- **Tier 3 (1-Tap Snap)**: Tap any lyric line in fullscreen karaoke to snap `offset = lineTimeMs - baseMusicPosMs` and persist locally (existing `±0.5s` / `±2s` buttons also auto-save).
 
 ### 5. Supported Players & Languages
 - **Player Targets**: Brave Browser, YouTube Music, YouTube, Spotify, or **Any Active Player**.
@@ -88,8 +97,8 @@ OpenDriveDJ separates accessibility completely at build time:
 
 | Flavor | Application ID | Debug APK Size | Accessibility Permission | Intended Use |
 | --- | --- | :---: | :---: | --- |
-| **`core`** *(default)* | `dev.opendrivedj` | **~172 KB** | **None (0)** | Everyday Android Auto DJ, synced lyrics, mini-bar, karaoke, and DJ Remote. |
-| **`assist`** *(opt-in)* | `dev.opendrivedj.assist` | **~177 KB** | `BIND_ACCESSIBILITY_SERVICE` | Adds a single-purpose `AccessibilityService` solely to tap YouTube's *"Tap to unmute"* overlay in browser playback. |
+| **`core`** *(default)* | `dev.opendrivedj` | **~259 KB** | **None (0)** | Everyday Android Auto DJ, synced lyrics, mini-bar, karaoke, and DJ chat launcher. |
+| **`assist`** *(opt-in)* | `dev.opendrivedj.assist` | **~264 KB** | `BIND_ACCESSIBILITY_SERVICE` | Adds a single-purpose `AccessibilityService` to tap YouTube's *"Tap to unmute"* overlay in browser playback and auto-open the lyrics overlay after confirmed unmute. |
 
 ---
 
@@ -128,8 +137,10 @@ app/src/main/java/dev/opendrivedj/
 ├── auto/       # AutoDjMediaService, VoiceInputController, SttEndpointPolicy,
 │               # SkipPress, ButtonGuard, CarConnectionState, MediaButtonWakeReceiver, TtsSpeaker
 ├── dj/         # DjIntentParser, DjOrchestrator, DjQueue, DjRemoteActivity,
-│               # DjRemoteActionPlanner, YouTubeApiClient, ChannelIdCache, DjLlmClient, LocalTasteStore
+│               # DjRemoteActionPlanner, YouTubeApiClient, YouTubeZeroKeyResolver,
+│               # ChannelIdCache, DjLlmClient, LocalTasteStore
 ├── lyrics/     # LrclibLyrics, LrclibFetcher, FallbackLyricsFetcher,
+│               # SyncTimeline, SyncOffsetStore, SponsorBlockClient, YouTubeCaptionSync,
 │               # YouTubeMetaEnricher, DescriptionChapterParser, CommentTracklistParser, AaLyricFormatter
 ├── overlay/    # LyricsOverlayManager, LyricsTracker, LyricsTrackerState,
 │               # MiniFloatingLyricBar, FullscreenKaraokeView

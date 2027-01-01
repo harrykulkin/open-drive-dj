@@ -170,6 +170,31 @@ public final class DjRemoteActionPlanner {
     }
 
     /**
+     * Returns true when a BYOK LLM key should be invoked to plan/enrich a music search request.
+     * Transport commands (pause/next/prev/lyrics) bypass the LLM for instant deterministic response.
+     */
+    public static boolean shouldInvokeLlm(Action action, boolean hasLlmKey) {
+        if (!hasLlmKey || action == null) {
+            return false;
+        }
+        return action.type == ActionType.SEARCH_CANDIDATES
+                || action.type == ActionType.ZERO_KEY_SEARCH;
+    }
+
+    /**
+     * Selects the primary search query from an LLM {@link DjLlmClient.DjPlan}, falling back
+     * cleanly to {@code fallbackQuery} when the plan is null or contains no valid query.
+     */
+    public static String resolvePlannedQuery(DjLlmClient.DjPlan plan, String fallbackQuery) {
+        String fb = fallbackQuery == null ? "" : fallbackQuery.trim();
+        if (plan == null) {
+            return fb;
+        }
+        String planned = plan.primaryQuery(fb).trim();
+        return planned.isEmpty() ? fb : planned;
+    }
+
+    /**
      * Formats a compact 1-line status string for the current media session.
      */
     public static String formatTrackStatusLine(ActiveTrackContext track) {

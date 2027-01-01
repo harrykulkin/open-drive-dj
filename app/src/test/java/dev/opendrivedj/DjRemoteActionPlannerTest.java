@@ -1,11 +1,13 @@
 package dev.opendrivedj;
 
+import dev.opendrivedj.dj.DjLlmClient;
 import dev.opendrivedj.dj.DjQueue;
 import dev.opendrivedj.dj.DjRemoteActionPlanner;
 import dev.opendrivedj.playback.ActiveTrackContext;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static dev.opendrivedj.TestAssert.assertEquals;
@@ -18,6 +20,12 @@ public final class DjRemoteActionPlannerTest {
         filtersCandidatesAndBuildsRemainingQueue();
         formatsTrackAndButtonLabels();
         extractsQueryFromExtras();
+        decidesLlmInvocationAndFallback();
+    }
+
+    @Test
+    public void testDecidesLlmInvocationAndFallback() {
+        decidesLlmInvocationAndFallback();
     }
 
     @Test
@@ -156,5 +164,34 @@ public final class DjRemoteActionPlannerTest {
         assertEquals("",
                 DjRemoteActionPlanner.extractQueryFromUri("https://example.com/?q=ignored"),
                 "ignore non-opendrivedj scheme");
+    }
+
+    public static void decidesLlmInvocationAndFallback() {
+        DjRemoteActionPlanner.Action search = DjRemoteActionPlanner.plan("드라이브 신나는 노래", true);
+        DjRemoteActionPlanner.Action zeroKey = DjRemoteActionPlanner.plan("잔잔한 재즈", false);
+        DjRemoteActionPlanner.Action pause = DjRemoteActionPlanner.plan("pause", true);
+        DjRemoteActionPlanner.Action lyrics = DjRemoteActionPlanner.plan("가사 보여줘", false);
+
+        assertTrue(DjRemoteActionPlanner.shouldInvokeLlm(search, true), "search invokes LLM when key present");
+        assertTrue(DjRemoteActionPlanner.shouldInvokeLlm(zeroKey, true), "zero-key invokes LLM when key present");
+        assertTrue(!DjRemoteActionPlanner.shouldInvokeLlm(search, false), "skip LLM when no key");
+        assertTrue(!DjRemoteActionPlanner.shouldInvokeLlm(pause, true), "transport pause bypasses LLM");
+        assertTrue(!DjRemoteActionPlanner.shouldInvokeLlm(lyrics, true), "lyrics toggle bypasses LLM");
+
+        DjLlmClient.DjPlan plan = new DjLlmClient.DjPlan(
+                "playlist",
+                Arrays.asList("City Pop 80s Drive", "Tatsuro Yamashita Ride On Time"),
+                "",
+                "80년대 시티팝 드라이브 선곡으로 준비했어요!");
+        assertEquals("City Pop 80s Drive",
+                DjRemoteActionPlanner.resolvePlannedQuery(plan, "드라이브"),
+                "prefers LLM primary query");
+        assertEquals("드라이브",
+                DjRemoteActionPlanner.resolvePlannedQuery(null, "드라이브"),
+                "null plan falls back to original query");
+        assertEquals("드라이브",
+                DjRemoteActionPlanner.resolvePlannedQuery(
+                        new DjLlmClient.DjPlan("single", Collections.emptyList(), "", ""), "드라이브"),
+                "empty plan falls back to original query");
     }
 }

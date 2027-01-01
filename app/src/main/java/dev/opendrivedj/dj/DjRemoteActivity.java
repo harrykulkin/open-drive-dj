@@ -560,13 +560,71 @@ public class DjRemoteActivity extends Activity {
                 appendDjBubble(getString(R.string.fb_ready), Color.rgb(203, 213, 225));
                 break;
             case ZERO_KEY_SEARCH: {
-                launchZeroKeyDirectOrFallback(action.query);
+                if (shouldUseLlm(action)) {
+                    planWithLlmThenExecute(trimmed, action, apiKey, false);
+                } else {
+                    launchZeroKeyDirectOrFallback(action.query);
+                }
                 break;
             }
             case SEARCH_CANDIDATES:
-                searchYouTubeCandidates(apiKey, action.query);
+                if (shouldUseLlm(action)) {
+                    planWithLlmThenExecute(trimmed, action, apiKey, true);
+                } else {
+                    searchYouTubeCandidates(apiKey, action.query);
+                }
                 break;
         }
+    }
+
+    private boolean shouldUseLlm(DjRemoteActionPlanner.Action action) {
+        SecureSettingsStore.LlmProvider provider = SecureSettingsStore.getLlmProvider(this);
+        String llmKey = SecureSettingsStore.getLlmApiKey(this);
+        boolean hasLlm = provider != null
+                && provider != SecureSettingsStore.LlmProvider.NONE
+                && llmKey != null
+                && !llmKey.trim().isEmpty();
+        return DjRemoteActionPlanner.shouldInvokeLlm(action, hasLlm);
+    }
+
+    private void planWithLlmThenExecute(
+            String rawUtterance,
+            DjRemoteActionPlanner.Action action,
+            String youtubeApiKey,
+            boolean useCandidateSearch) {
+        int seq = searchSeq.incrementAndGet();
+        sendBtn.setEnabled(false);
+        SecureSettingsStore.LlmProvider provider = SecureSettingsStore.getLlmProvider(this);
+        String llmKey = SecureSettingsStore.getLlmApiKey(this);
+        String baseUrl = SecureSettingsStore.getLlmBaseUrl(this);
+        String model = SecureSettingsStore.getLlmModel(this);
+        List<String> favorites = LocalTasteStore.topFavorites(this, 5);
+        appendDjBubble(getString(R.string.aa_thinking), Color.rgb(124, 231, 255));
+
+        searchExecutor.execute(() -> {
+            DjLlmClient.DjPlan plan = null;
+            try {
+                plan = DjLlmClient.planFromUtterance(provider, llmKey, baseUrl, model, rawUtterance, favorites);
+            } catch (Throwable ignored) {
+                plan = null;
+            }
+            final DjLlmClient.DjPlan finalPlan = plan;
+            mainHandler.post(() -> {
+                if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
+                    return;
+                }
+                sendBtn.setEnabled(true);
+                if (finalPlan != null && !finalPlan.spokenIntro.isEmpty()) {
+                    appendDjBubble(finalPlan.spokenIntro, Color.rgb(241, 245, 249));
+                }
+                String resolvedQuery = DjRemoteActionPlanner.resolvePlannedQuery(finalPlan, action.query);
+                if (useCandidateSearch) {
+                    searchYouTubeCandidates(youtubeApiKey, resolvedQuery);
+                } else {
+                    launchZeroKeyDirectOrFallback(resolvedQuery);
+                }
+            });
+        });
     }
 
     private void launchZeroKeyDirectOrFallback(String query) {
