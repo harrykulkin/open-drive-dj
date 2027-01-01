@@ -1,0 +1,114 @@
+package dev.opendrivedj;
+
+import dev.opendrivedj.dj.DjQueue;
+import dev.opendrivedj.dj.DjRemoteActionPlanner;
+import dev.opendrivedj.playback.ActiveTrackContext;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.List;
+
+import static dev.opendrivedj.TestAssert.assertEquals;
+import static dev.opendrivedj.TestAssert.assertTrue;
+
+public final class DjRemoteActionPlannerTest {
+    public static void runAll() {
+        plansEmptyAndTransportCommands();
+        plansSearchVsZeroKey();
+        filtersCandidatesAndBuildsRemainingQueue();
+        formatsTrackAndButtonLabels();
+    }
+
+    @Test
+    public void testPlansEmptyAndTransportCommands() {
+        plansEmptyAndTransportCommands();
+    }
+
+    @Test
+    public void testPlansSearchVsZeroKey() {
+        plansSearchVsZeroKey();
+    }
+
+    @Test
+    public void testFiltersCandidatesAndBuildsRemainingQueue() {
+        filtersCandidatesAndBuildsRemainingQueue();
+    }
+
+    @Test
+    public void testFormatsTrackAndButtonLabels() {
+        formatsTrackAndButtonLabels();
+    }
+
+    public static void plansEmptyAndTransportCommands() {
+        assertEquals(DjRemoteActionPlanner.ActionType.EMPTY,
+                DjRemoteActionPlanner.plan("   ", true).type, "blank input");
+        assertEquals(DjRemoteActionPlanner.ActionType.PAUSE,
+                DjRemoteActionPlanner.plan("pause", true).type, "pause command");
+        assertEquals(DjRemoteActionPlanner.ActionType.RESUME,
+                DjRemoteActionPlanner.plan("계속 틀어", false).type, "resume command");
+        assertEquals(DjRemoteActionPlanner.ActionType.NEXT,
+                DjRemoteActionPlanner.plan("다음 곡", true).type, "next command");
+        assertEquals(DjRemoteActionPlanner.ActionType.PREV,
+                DjRemoteActionPlanner.plan("previous song", false).type, "prev command");
+        assertEquals(DjRemoteActionPlanner.ActionType.KARAOKE_OPEN,
+                DjRemoteActionPlanner.plan("가사 보여줘", false).type, "open lyrics command");
+        assertEquals(DjRemoteActionPlanner.ActionType.KARAOKE_CLOSE,
+                DjRemoteActionPlanner.plan("hide lyrics", true).type, "close lyrics command");
+        assertEquals(DjRemoteActionPlanner.ActionType.NOW_PLAYING,
+                DjRemoteActionPlanner.plan("지금 무슨 노래야?", false).type, "now playing command");
+    }
+
+    public static void plansSearchVsZeroKey() {
+        DjRemoteActionPlanner.Action withKey = DjRemoteActionPlanner.plan("play city pop classics", true);
+        assertEquals(DjRemoteActionPlanner.ActionType.SEARCH_CANDIDATES, withKey.type, "byok play query");
+        assertEquals("city pop classics", withKey.query, "extracted play query");
+
+        DjRemoteActionPlanner.Action plainWithKey = DjRemoteActionPlanner.plan("IU 밤편지", true);
+        assertEquals(DjRemoteActionPlanner.ActionType.SEARCH_CANDIDATES, plainWithKey.type, "plain text search");
+        assertEquals("IU 밤편지", plainWithKey.query, "plain text query preserved");
+
+        DjRemoteActionPlanner.Action withoutKey = DjRemoteActionPlanner.plan("잔잔한 재즈 노래 틀어줘", false);
+        assertEquals(DjRemoteActionPlanner.ActionType.ZERO_KEY_SEARCH, withoutKey.type, "zero-key fallback");
+        assertEquals("잔잔한 재즈", withoutKey.query, "zero-key extracted query");
+    }
+
+    public static void filtersCandidatesAndBuildsRemainingQueue() {
+        List<DjQueue.Item> raw = Arrays.asList(
+                new DjQueue.Item("aaaaaaaaaaa", "Track One", "Artist A"),
+                new DjQueue.Item("bbbbbbbbbbb", "Track Teaser #shorts", "Artist B"),
+                new DjQueue.Item("short", "Invalid ID", "Artist C"),
+                new DjQueue.Item("aaaaaaaaaaa", "Track One", "Artist A"),
+                new DjQueue.Item("ccccccccccc", "Track Two", "Artist D"),
+                new DjQueue.Item("ddddddddddd", "Track Three", "Artist E")
+        );
+        List<DjQueue.Item> filtered = DjRemoteActionPlanner.filterCandidates(raw, 8);
+        assertEquals(3, filtered.size(), "filtered candidate count");
+        assertEquals("aaaaaaaaaaa", filtered.get(0).videoId, "first candidate");
+        assertEquals("ccccccccccc", filtered.get(1).videoId, "second candidate");
+        assertEquals("ddddddddddd", filtered.get(2).videoId, "third candidate");
+
+        List<DjQueue.Item> remaining = DjRemoteActionPlanner.remainingAfterSelection(filtered, 0);
+        assertEquals(2, remaining.size(), "remaining after picking index 0");
+        assertEquals("ccccccccccc", remaining.get(0).videoId, "next queued item");
+        assertTrue(DjRemoteActionPlanner.remainingAfterSelection(filtered, 9).isEmpty(), "out of range");
+    }
+
+    public static void formatsTrackAndButtonLabels() {
+        assertEquals("No active track",
+                DjRemoteActionPlanner.formatTrackStatusLine(null), "null track");
+        ActiveTrackContext playing = new ActiveTrackContext(
+                "com.brave.browser", "Through the Night (Official)", "IU - Topic", 250000L, 12000L, true, 0L);
+        assertEquals("Playing: IU - Through the Night",
+                DjRemoteActionPlanner.formatTrackStatusLine(playing), "playing track label");
+        assertEquals("Pause", DjRemoteActionPlanner.formatPlayPauseLabel(playing), "pause button when playing");
+
+        ActiveTrackContext paused = new ActiveTrackContext(
+                "com.brave.browser", "Blueming", "IU", 210000L, 5000L, false, 0L);
+        assertEquals("Paused: IU - Blueming",
+                DjRemoteActionPlanner.formatTrackStatusLine(paused), "paused track label");
+        assertEquals("Play", DjRemoteActionPlanner.formatPlayPauseLabel(paused), "play button when paused");
+
+        assertEquals("Lyrics: ON", DjRemoteActionPlanner.formatLyricsToggleLabel(true), "lyrics on label");
+        assertEquals("Lyrics: OFF", DjRemoteActionPlanner.formatLyricsToggleLabel(false), "lyrics off label");
+    }
+}

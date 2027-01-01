@@ -33,6 +33,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import dev.opendrivedj.assist.BrowserUnmuteHook;
+import dev.opendrivedj.dj.DjRemoteActivity;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
 import dev.opendrivedj.playback.PlayerTarget;
 
@@ -80,6 +81,14 @@ public class SettingsActivity extends Activity {
 
         root.addView(label("OpenDriveDJ Settings", 22, Color.WHITE));
         root.addView(label("BYOK keys are encrypted locally with AndroidKeyStore AES-256-GCM.", 12, Color.rgb(148, 163, 184)));
+
+        Button remoteBtn = button("Open DJ Remote", v ->
+                startActivity(new Intent(this, DjRemoteActivity.class)));
+        remoteBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(14, 116, 144)));
+        LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        remoteLp.topMargin = (int) (12 * dp);
+        root.addView(remoteBtn, remoteLp);
 
         // Onboarding Permissions Checklist Card
         root.addView(section("Permissions Checklist"));
