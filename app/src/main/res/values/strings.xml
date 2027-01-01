@@ -132,6 +132,13 @@
     <string name="lyrics_status_synced">Synced</string>
     <string name="lyrics_status_plain">Plain lyrics</string>
     <string name="lyrics_offset_fmt"> · offset %1$+.1fs</string>
+    <string name="lyrics_offset_source_fmt"> · offset %1$+.1fs (%2$s)</string>
+    <string name="lyrics_sync_src_manual">saved</string>
+    <string name="lyrics_sync_src_auto">auto</string>
+    <string name="lyrics_sync_src_cc">cc</string>
+    <string name="lyrics_sync_src_studio">studio</string>
+    <string name="lyrics_sync_src_sb">sb</string>
+    <string name="toast_sync_snapped_fmt">Sync saved (%1$+.1fs)</string>
 
     <!-- Android Auto & Foreground Service -->
     <string name="aa_ready_subtitle">Ready for voice command</string>

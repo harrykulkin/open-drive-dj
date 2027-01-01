@@ -238,6 +238,11 @@ public final class LyricsOverlayManager {
                 }
 
                 @Override
+                public void onLineTap(int relativeIndex) {
+                    LyricsTracker.snapToRelativeLine(relativeIndex);
+                }
+
+                @Override
                 public void onRefresh() {
                     LyricsTracker.refresh();
                 }

@@ -606,9 +606,9 @@ public final class LrclibLyrics {
         return out;
     }
 
-    public static Window windowAt(List<Line> lines, long posMs) {
+    public static int windowIndexAt(List<Line> lines, long posMs) {
         if (lines == null || lines.isEmpty()) {
-            return new Window("", "", "");
+            return -1;
         }
         long target = Math.max(0L, posMs);
         int idx = -1;
@@ -619,6 +619,14 @@ public final class LrclibLyrics {
                 break;
             }
         }
+        return idx;
+    }
+
+    public static Window windowAt(List<Line> lines, long posMs) {
+        if (lines == null || lines.isEmpty()) {
+            return new Window("", "", "");
+        }
+        int idx = windowIndexAt(lines, posMs);
         if (idx < 0) {
             return new Window("", "♪ Intro...", lines.get(0).text);
         }

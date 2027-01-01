@@ -7,6 +7,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,6 +37,27 @@ public final class YouTubeZeroKeyResolver {
     private static final Pattern FALLBACK_VIDEO_ID_PATTERN = Pattern.compile(
             "\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"");
     private static final Pattern VALID_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{11}$");
+    private static final int ID_CACHE_MAX = 64;
+    private static final long ID_HIT_TTL_MS = 24 * 60 * 60_000L;
+    private static final long ID_MISS_TTL_MS = 5 * 60_000L;
+
+    private static final class IdCacheEntry {
+        final long expiresAtMs;
+        final String videoId;
+
+        IdCacheEntry(long expiresAtMs, String videoId) {
+            this.expiresAtMs = expiresAtMs;
+            this.videoId = videoId;
+        }
+    }
+
+    private static final Map<String, IdCacheEntry> ID_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, IdCacheEntry>(ID_CACHE_MAX + 2, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, IdCacheEntry> eldest) {
+                    return size() > ID_CACHE_MAX;
+                }
+            });
 
     private YouTubeZeroKeyResolver() {
     }
@@ -75,6 +100,26 @@ public final class YouTubeZeroKeyResolver {
         }
         String videoId = resolveFirstVideoId(query);
         return buildWatchUrl(videoId);
+    }
+
+    /**
+     * Cached wrapper around {@link #resolveFirstVideoId(String)} for background enrichment
+     * (e.g. resolving {@code videoId} for external Brave MediaSession tracks).
+     */
+    public static String resolveFirstVideoIdCached(String query) {
+        if (query == null || query.trim().isEmpty()) {
+            return "";
+        }
+        String key = query.trim().toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        IdCacheEntry cached = ID_CACHE.get(key);
+        if (cached != null && now < cached.expiresAtMs) {
+            return cached.videoId;
+        }
+        String id = resolveFirstVideoId(query);
+        long ttl = id.isEmpty() ? ID_MISS_TTL_MS : ID_HIT_TTL_MS;
+        ID_CACHE.put(key, new IdCacheEntry(now + ttl, id));
+        return id;
     }
 
     public static String resolveFirstVideoId(String query) {

@@ -25,6 +25,7 @@ public final class FullscreenKaraokeView extends LinearLayout {
         void onPlayPause();
         void onNext();
         void onOffsetDelta(long deltaMs);
+        void onLineTap(int relativeIndex);
         void onRefresh();
         void onSwitchToMini();
         void onClose();
@@ -108,6 +109,8 @@ public final class FullscreenKaraokeView extends LinearLayout {
         prevView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         prevView.setGravity(Gravity.CENTER);
         prevView.setMaxLines(2);
+        prevView.setClickable(true);
+        prevView.setOnClickListener(v -> listener.onLineTap(-1));
 
         curView = new TextView(ctx);
         curView.setTextColor(Color.rgb(124, 231, 255));
@@ -117,12 +120,16 @@ public final class FullscreenKaraokeView extends LinearLayout {
         curView.setMaxLines(2);
         curView.setPadding(0, (int) (14 * dp), 0, (int) (14 * dp));
         curView.setText(ctx.getString(R.string.karaoke_searching));
+        curView.setClickable(true);
+        curView.setOnClickListener(v -> listener.onLineTap(0));
 
         nextView = new TextView(ctx);
         nextView.setTextColor(Color.rgb(203, 213, 225));
         nextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         nextView.setGravity(Gravity.CENTER);
         nextView.setMaxLines(2);
+        nextView.setClickable(true);
+        nextView.setOnClickListener(v -> listener.onLineTap(1));
 
         stage.addView(prevView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         stage.addView(curView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));

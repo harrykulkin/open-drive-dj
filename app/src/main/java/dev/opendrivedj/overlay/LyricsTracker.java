@@ -4,14 +4,20 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.widget.Toast;
 
 import dev.opendrivedj.R;
 import dev.opendrivedj.auto.AutoDjMediaService;
+import dev.opendrivedj.dj.YouTubeZeroKeyResolver;
 import dev.opendrivedj.lyrics.AaLyricFormatter;
 import dev.opendrivedj.lyrics.CommentTracklistParser;
 import dev.opendrivedj.lyrics.DescriptionChapterParser;
 import dev.opendrivedj.lyrics.LrclibFetcher;
 import dev.opendrivedj.lyrics.LrclibLyrics;
+import dev.opendrivedj.lyrics.SponsorBlockClient;
+import dev.opendrivedj.lyrics.SyncOffsetStore;
+import dev.opendrivedj.lyrics.SyncTimeline;
+import dev.opendrivedj.lyrics.YouTubeCaptionSync;
 import dev.opendrivedj.lyrics.YouTubeMetaEnricher;
 import dev.opendrivedj.playback.ActiveTrackContext;
 import dev.opendrivedj.playback.MediaSessionInspector;
@@ -19,6 +25,7 @@ import dev.opendrivedj.playback.PlaybackRouter;
 import dev.opendrivedj.playback.PlayerTarget;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -58,6 +65,15 @@ public final class LyricsTracker {
     private static String activeBadge = "";
     private static LrclibLyrics.Track activeTrack = null;
     private static long offsetMs = 0L;
+    private static String syncSource = SyncTimeline.SOURCE_NONE;
+    private static boolean manualOverrideActive = false;
+    private static String activeSyncKey = "";
+    private static String activeMetaSyncKey = "";
+    private static String activeResolvedVideoId = "";
+    private static List<SyncTimeline.OffTopicSegment> activeOffTopicSegments = Collections.emptyList();
+    private static long lastBaseMusicPosMs = 0L;
+    private static int lastLineIndex = -1;
+    private static int syncGen = 0;
     private static long pausedSinceMs = 0L;
     private static long demoStartMs = 0L;
     private static String lastPrevLine = "";
@@ -130,6 +146,7 @@ public final class LyricsTracker {
             activeTrack = null;
             activeMeta = null;
             optionalCommentChapters = null;
+            resetSyncState();
             enriching = false;
             fetchingComments = false;
             pausedSinceMs = 0L;
@@ -160,15 +177,118 @@ public final class LyricsTracker {
     public static void addOffset(long deltaMs) {
         MAIN.post(() -> {
             offsetMs += deltaMs;
+            syncSource = SyncTimeline.SOURCE_MANUAL;
+            manualOverrideActive = true;
+            persistActiveOffset();
             emitStatus();
+            reemitLyricsNow();
         });
+    }
+
+    /**
+     * Tier 3 1-Tap Snap: aligns the tapped lyric line (relative to the current window index:
+     * {@code -1} = prev, {@code 0} = current, {@code +1} = next) to the current music position,
+     * saves the resulting offset locally in Tier 0 ({@link SyncOffsetStore}), and updates UI.
+     */
+    public static void snapToRelativeLine(int relativeIndex) {
+        MAIN.post(() -> {
+            if (activeTrack == null || activeTrack.lines.isEmpty()) {
+                return;
+            }
+            int size = activeTrack.lines.size();
+            int targetIdx;
+            if (lastLineIndex < 0) {
+                targetIdx = relativeIndex > 0 ? 0 : 0;
+            } else {
+                targetIdx = Math.max(0, Math.min(size - 1, lastLineIndex + relativeIndex));
+            }
+            long lineTimeMs = activeTrack.lines.get(targetIdx).timeMs;
+            long newOffset = SyncTimeline.computeSnapOffsetMs(lastBaseMusicPosMs, lineTimeMs);
+            offsetMs = newOffset;
+            syncSource = SyncTimeline.SOURCE_MANUAL;
+            manualOverrideActive = true;
+            persistActiveOffset();
+            emitStatus();
+            reemitLyricsNow();
+            if (appCtx != null) {
+                String msg = appCtx.getString(R.string.toast_sync_snapped_fmt, newOffset / 1000.0);
+                Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private static void persistActiveOffset() {
+        if (appCtx == null) {
+            return;
+        }
+        if (!activeSyncKey.isEmpty()) {
+            SyncOffsetStore.putOffset(appCtx, activeSyncKey, offsetMs, SyncTimeline.SOURCE_MANUAL);
+        }
+        if (!activeMetaSyncKey.isEmpty() && !activeMetaSyncKey.equals(activeSyncKey)) {
+            SyncOffsetStore.putOffset(appCtx, activeMetaSyncKey, offsetMs, SyncTimeline.SOURCE_MANUAL);
+        }
+    }
+
+    private static void resetSyncState() {
+        syncGen++;
+        offsetMs = 0L;
+        syncSource = SyncTimeline.SOURCE_NONE;
+        manualOverrideActive = false;
+        activeSyncKey = "";
+        activeMetaSyncKey = "";
+        activeResolvedVideoId = "";
+        activeOffTopicSegments = Collections.emptyList();
+        lastBaseMusicPosMs = 0L;
+        lastLineIndex = -1;
+    }
+
+    private static void reemitLyricsNow() {
+        if (activeTrack == null || activeTrack.lines.isEmpty()) {
+            return;
+        }
+        long syncedPos = LrclibLyrics.effectivePositionMs(
+                Math.max(0L, lastBaseMusicPosMs + offsetMs),
+                activeTrack.durationMs,
+                activeTrack.loopMode);
+        lastLineIndex = LrclibLyrics.windowIndexAt(activeTrack.lines, syncedPos);
+        LrclibLyrics.Window w = LrclibLyrics.windowAt(activeTrack.lines, syncedPos);
+        String combinedBadge = LrclibLyrics.combineBadges(activeBadge, activeTrack.badge);
+        lastPrevLine = w.prev;
+        lastCurLine = w.current;
+        lastNextLine = w.next;
+        lastCombinedBadge = combinedBadge;
+        UiListener l = uiListener;
+        if (l != null) {
+            l.onLyrics(w.prev, w.current, w.next, combinedBadge);
+        }
+    }
+
+    private static String localizeSyncSource(String source) {
+        if (source == null || source.isEmpty() || appCtx == null) {
+            return "";
+        }
+        switch (source) {
+            case SyncTimeline.SOURCE_MANUAL:
+                return appCtx.getString(R.string.lyrics_sync_src_manual);
+            case SyncTimeline.SOURCE_CC_ANCHOR:
+                return appCtx.getString(R.string.lyrics_sync_src_cc);
+            case SyncTimeline.SOURCE_STUDIO:
+                return appCtx.getString(R.string.lyrics_sync_src_studio);
+            case SyncTimeline.SOURCE_SPONSORBLOCK:
+                return appCtx.getString(R.string.lyrics_sync_src_sb);
+            default:
+                return appCtx.getString(R.string.lyrics_sync_src_auto);
+        }
     }
 
     public static void refresh() {
         MAIN.post(() -> {
             LrclibLyrics.clearCache();
+            SponsorBlockClient.clearMemoryCache();
+            YouTubeCaptionSync.clearMemoryCache();
             STATE.refresh();
             activeTrack = null;
+            resetSyncState();
             emitStatus();
         });
     }
@@ -208,10 +328,22 @@ public final class LyricsTracker {
             int res = activeTrack.synced ? R.string.lyrics_status_synced : R.string.lyrics_status_plain;
             syncTag = appCtx != null ? appCtx.getString(res) : (activeTrack.synced ? "Synced" : "Plain lyrics");
         }
-        String offTag = offsetMs == 0L ? ""
-                : (appCtx != null
-                ? appCtx.getString(R.string.lyrics_offset_fmt, offsetMs / 1000.0)
-                : String.format(" · offset %+.1fs", offsetMs / 1000.0));
+        String srcTag = localizeSyncSource(syncSource);
+        String offTag;
+        if (offsetMs == 0L && activeOffTopicSegments.isEmpty()) {
+            offTag = "";
+        } else if (offsetMs == 0L) {
+            offTag = appCtx != null
+                    ? appCtx.getString(R.string.lyrics_offset_source_fmt, 0.0,
+                            appCtx.getString(R.string.lyrics_sync_src_sb))
+                    : " · offset +0.0s (sb)";
+        } else if (!srcTag.isEmpty() && appCtx != null) {
+            offTag = appCtx.getString(R.string.lyrics_offset_source_fmt, offsetMs / 1000.0, srcTag);
+        } else {
+            offTag = appCtx != null
+                    ? appCtx.getString(R.string.lyrics_offset_fmt, offsetMs / 1000.0)
+                    : String.format(" · offset %+.1fs", offsetMs / 1000.0);
+        }
         String badge = LrclibLyrics.combineBadges(
                 activeBadge,
                 activeTrack == null ? "" : activeTrack.badge);
@@ -219,6 +351,107 @@ public final class LyricsTracker {
         if (l != null) {
             l.onStatus(displayTitle, syncTag + offTag, badge);
         }
+    }
+
+    private static void startAutoSyncPipeline(
+            Context ctx,
+            int mySyncGen,
+            String knownVideoId,
+            String normArtist,
+            String normTitle,
+            long videoDurationMs,
+            LrclibLyrics.Track track) {
+        EXEC.execute(() -> {
+            String effectiveVid = SyncTimeline.isValidVideoId(knownVideoId) ? knownVideoId.trim() : "";
+            // Reuse YouTubeZeroKeyResolver (O(N), cached, short timeout) for external MediaSession tracks.
+            if (effectiveVid.isEmpty() && !normTitle.isEmpty()) {
+                String q = normArtist.isEmpty() ? normTitle : (normArtist + " " + normTitle);
+                String resolved = YouTubeZeroKeyResolver.resolveFirstVideoIdCached(q);
+                if (SyncTimeline.isValidVideoId(resolved)) {
+                    effectiveVid = resolved;
+                }
+            }
+
+            final String fVid = effectiveVid;
+            if (!fVid.isEmpty()) {
+                final String vidKey = SyncTimeline.buildCacheKey(fVid, normArtist, normTitle, videoDurationMs);
+                final SyncTimeline.SyncRecord vidRecord = SyncOffsetStore.get(ctx, vidKey);
+                MAIN.post(() -> {
+                    if (mySyncGen != syncGen) {
+                        return;
+                    }
+                    activeResolvedVideoId = fVid;
+                    if (!vidKey.isEmpty()) {
+                        activeSyncKey = vidKey;
+                    }
+                    if (vidRecord != null && !manualOverrideActive) {
+                        offsetMs = vidRecord.offsetMs;
+                        syncSource = vidRecord.source;
+                        manualOverrideActive = SyncTimeline.SOURCE_MANUAL.equals(vidRecord.source);
+                        emitStatus();
+                        reemitLyricsNow();
+                    }
+                });
+            }
+
+            // Tier 1-②: SponsorBlock music_offtopic (intro, mid-song skits, outro).
+            final List<SyncTimeline.OffTopicSegment> offTopic = fVid.isEmpty()
+                    ? Collections.emptyList()
+                    : SponsorBlockClient.fetchOffTopicSegments(ctx, fVid);
+            if (!offTopic.isEmpty()) {
+                MAIN.post(() -> {
+                    if (mySyncGen != syncGen) {
+                        return;
+                    }
+                    activeOffTopicSegments = offTopic;
+                    if (syncSource.isEmpty()) {
+                        syncSource = SyncTimeline.SOURCE_SPONSORBLOCK;
+                    }
+                    emitStatus();
+                    reemitLyricsNow();
+                });
+            }
+
+            // Tier 1-①: Official studio duration match (|video - lrclib| <= 2,000ms) -> default offset 0.
+            if (SyncTimeline.isStudioDurationMatch(videoDurationMs, track.durationMs)) {
+                MAIN.post(() -> {
+                    if (mySyncGen != syncGen || manualOverrideActive) {
+                        return;
+                    }
+                    if (syncSource.isEmpty() || SyncTimeline.SOURCE_STUDIO.equals(syncSource)) {
+                        offsetMs = 0L;
+                        syncSource = SyncTimeline.SOURCE_STUDIO;
+                        emitStatus();
+                        reemitLyricsNow();
+                    }
+                });
+                return;
+            }
+
+            // Tier 1-③: YouTube CC (timedtext) -> LRCLIB fuzzy match median offset (never displays CC text).
+            if (fVid.isEmpty() || !offTopic.isEmpty()) {
+                return;
+            }
+            String checkKey = SyncTimeline.buildCacheKey(fVid, normArtist, normTitle, videoDurationMs);
+            SyncTimeline.SyncRecord existing = SyncOffsetStore.get(ctx, checkKey);
+            if (existing != null && SyncTimeline.SOURCE_MANUAL.equals(existing.source)) {
+                return;
+            }
+            YouTubeCaptionSync.OffsetEstimate est =
+                    YouTubeCaptionSync.fetchAndEstimateOffset(fVid, track.lines);
+            if (est.matched) {
+                SyncOffsetStore.putOffset(ctx, checkKey, est.offsetMs, SyncTimeline.SOURCE_CC_ANCHOR);
+                MAIN.post(() -> {
+                    if (mySyncGen != syncGen || manualOverrideActive) {
+                        return;
+                    }
+                    offsetMs = est.offsetMs;
+                    syncSource = SyncTimeline.SOURCE_CC_ANCHOR;
+                    emitStatus();
+                    reemitLyricsNow();
+                });
+            }
+        });
     }
 
     private static String computeChapterBadge(List<DescriptionChapterParser.Chapter> chapters,
@@ -374,9 +607,23 @@ public final class LyricsTracker {
             if (!title.isEmpty() && !trackKey.equals(STATE.getActiveTrackKey()) && !STATE.isFetching()) {
                 final int myGen = STATE.beginFetch(trackKey);
                 activeTrack = null;
-                offsetMs = 0L;
+                resetSyncState();
+                final int mySyncGen = syncGen;
                 String[] norm = LrclibLyrics.normalizeTrack(title, artist);
                 displayTitle = norm[1].isEmpty() ? norm[0] : (norm[1] + " - " + norm[0]);
+                final String normTitle = norm[0];
+                final String normArtist = norm[1];
+                activeMetaSyncKey = SyncTimeline.buildCacheKey("", normArtist, normTitle, durationMs);
+                activeSyncKey = SyncTimeline.buildCacheKey(vid, normArtist, normTitle, durationMs);
+                SyncTimeline.SyncRecord cachedSync = SyncOffsetStore.get(appCtx, activeSyncKey);
+                if (cachedSync == null && !activeMetaSyncKey.equals(activeSyncKey)) {
+                    cachedSync = SyncOffsetStore.get(appCtx, activeMetaSyncKey);
+                }
+                if (cachedSync != null) {
+                    offsetMs = cachedSync.offsetMs;
+                    syncSource = cachedSync.source;
+                    manualOverrideActive = SyncTimeline.SOURCE_MANUAL.equals(cachedSync.source);
+                }
                 emitStatus();
                 UiListener l = uiListener;
                 if (l != null) {
@@ -384,7 +631,9 @@ public final class LyricsTracker {
                 }
                 final String fTitle = title;
                 final String fArtist = artist;
+                final String fVid = vid;
                 final long fDur = durationMs;
+                final Context fCtx = appCtx;
                 final boolean allowFallback = SecureSettingsStore.isFallbackLyricsProvidersEnabled(appCtx);
                 EXEC.execute(() -> {
                     LrclibLyrics.Track fetched = LrclibFetcher.fetch(fTitle, fArtist, fDur, allowFallback);
@@ -401,15 +650,22 @@ public final class LyricsTracker {
                         emitStatus();
                         UiListener l2 = uiListener;
                         if (fetched == null && l2 != null) {
-                            l2.onLyrics("", "♪ " + displayTitle, appCtx.getString(R.string.lyrics_not_found), activeBadge);
+                            l2.onLyrics("", "♪ " + displayTitle, fCtx.getString(R.string.lyrics_not_found), activeBadge);
+                            return;
+                        }
+                        if (fetched != null && fetched.synced && !fetched.lines.isEmpty()) {
+                            startAutoSyncPipeline(fCtx, mySyncGen, fVid, normArtist, normTitle, fDur, fetched);
                         }
                     });
                 });
             }
 
             if (activeTrack != null && !activeTrack.lines.isEmpty()) {
+                lastBaseMusicPosMs = SyncTimeline.musicElapsedMs(posMs, activeOffTopicSegments);
+                long effectivePos = SyncTimeline.effectiveSyncedPosMs(posMs, offsetMs, activeOffTopicSegments);
                 long syncedPos = LrclibLyrics.effectivePositionMs(
-                        posMs + offsetMs, activeTrack.durationMs, activeTrack.loopMode);
+                        effectivePos, activeTrack.durationMs, activeTrack.loopMode);
+                lastLineIndex = LrclibLyrics.windowIndexAt(activeTrack.lines, syncedPos);
                 LrclibLyrics.Window w = LrclibLyrics.windowAt(activeTrack.lines, syncedPos);
                 String combinedBadge = LrclibLyrics.combineBadges(activeBadge, activeTrack.badge);
                 lastPrevLine = w.prev;

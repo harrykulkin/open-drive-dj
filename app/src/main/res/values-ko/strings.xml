@@ -132,6 +132,13 @@
     <string name="lyrics_status_synced">싱크 가사</string>
     <string name="lyrics_status_plain">일반 가사</string>
     <string name="lyrics_offset_fmt"> · 싱크 %1$+.1f초</string>
+    <string name="lyrics_offset_source_fmt"> · 싱크 %1$+.1f초 (%2$s)</string>
+    <string name="lyrics_sync_src_manual">저장</string>
+    <string name="lyrics_sync_src_auto">자동</string>
+    <string name="lyrics_sync_src_cc">자막</string>
+    <string name="lyrics_sync_src_studio">원음</string>
+    <string name="lyrics_sync_src_sb">구간</string>
+    <string name="toast_sync_snapped_fmt">싱크 저장됨 (%1$+.1f초)</string>
 
     <!-- Android Auto & Foreground Service -->
     <string name="aa_ready_subtitle">음성 명령 대기 중</string>
