@@ -116,6 +116,21 @@ public final class LrclibLyricsTest {
         double spaceScore = LrclibLyrics.scoreCandidate(
                 "사건의 지평선", "윤하 (YOUNHA)", true, 300.0, e4, 305_000L);
         assertTrue(spaceScore >= 0.80, "space-separated artist+title score");
+
+        LrclibLyrics.Extracted e5 = LrclibLyrics.extractCandidates(
+                "ILLIT (아일릿) '체포하겠어 (You’re Under Arrest)' | PRESS START♥︎ ENCORE in JAPAN",
+                "ILLIT");
+        assertEquals("체포하겠어", e5.titles.get(0), "e5 quoted title with curly apostrophe");
+        assertTrue(e5.titles.contains("You’re Under Arrest"), "e5 bilingual alt preserved");
+        assertEquals("ILLIT", e5.artists.get(0), "e5 artist");
+        assertTrue(e5.artists.contains("아일릿"), "e5 ko artist");
+        double e5Score = LrclibLyrics.scoreCandidate("체포하겠어", "ILLIT", true, 182.0, e5, 0L);
+        assertTrue(e5Score >= 0.90, "e5 exact LRCLIB hit score");
+
+        LrclibLyrics.Extracted e6 = LrclibLyrics.extractCandidates(
+                "Queen 'Don't Stop Me Now' Live",
+                "Queen Official");
+        assertEquals("Don't Stop Me Now", e6.titles.get(0), "e6 straight apostrophe inside quoted title");
     }
 
     public static void cacheRespectsHitAndMissTtl() {

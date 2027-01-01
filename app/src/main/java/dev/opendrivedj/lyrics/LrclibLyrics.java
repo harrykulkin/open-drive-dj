@@ -73,10 +73,12 @@ public final class LrclibLyrics {
                     + "(?:^|\\s)(?:feat\\.?|ft\\.?|prod\\.?)\\s+.*$|"
                     + "(?:^|\\s)(?:19|20)\\d{2}(?:[.\\-/]?\\d{2}[.\\-/]?\\d{2})?(?=$|\\s)"
                     + ")");
-    private static final Pattern QUOTED_SONG = Pattern.compile("['\"‘“「『《]([^'\"’”」』》]{1,60})['\"’”」』》]");
+    private static final String QUOTE_OPEN = "'\"‘“「『《";
+    private static final String QUOTE_CLOSE = "'\"’”」』》";
     private static final Pattern BRACKET_PAIR = Pattern.compile("[\\[(【]([^\\])】]{1,80})[\\])】]");
     private static final Pattern SEP_OUTSIDE = Pattern.compile("\\s+(?:[-–—_|｜ㅣ/]|::)\\s+|\\s*[:|｜ㅣ]\\s+");
-    private static final Pattern DECOR = Pattern.compile("[\\[\\]()【】《》『』「」'\"‘’“”★☆♪♫♬♡♥•·]+");
+    private static final Pattern DECOR = Pattern.compile("[\\[\\]()【】《》『』「」\"“”★☆♪♫♬♡♥•·]+");
+    private static final Pattern OUTER_APOS = Pattern.compile("(?<![\\p{L}\\p{N}])['‘’]|['‘’](?![\\p{L}\\p{N}])");
     private static final Pattern NORM_ALNUM = Pattern.compile("[^a-z0-9가-힣]");
 
     public static final class Line implements Comparable<Line> {
@@ -266,6 +268,7 @@ public final class LrclibLyrics {
     private static String stripSongNoise(String s) {
         String t = YT_SUFFIX.matcher(nfkc(s)).replaceAll("").trim();
         t = INLINE_NOISE.matcher(t).replaceAll(" ");
+        t = OUTER_APOS.matcher(t).replaceAll(" ");
         t = DECOR.matcher(t).replaceAll(" ");
         t = t.replaceAll("\\s+", " ").trim();
         return trimEdges(t);
@@ -327,21 +330,53 @@ public final class LrclibLyrics {
         }
     }
 
+    private static int[] findQuotedSongSpan(String s) {
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            int qIdx = QUOTE_OPEN.indexOf(s.charAt(i));
+            if (qIdx < 0) continue;
+            // Skip apostrophes inside contractions/possessives (e.g. You're, Don't).
+            if ((s.charAt(i) == '\'' || s.charAt(i) == '’')
+                    && i > 0 && i + 1 < n
+                    && Character.isLetterOrDigit(s.charAt(i - 1))
+                    && Character.isLetterOrDigit(s.charAt(i + 1))) {
+                continue;
+            }
+            char close = QUOTE_CLOSE.charAt(qIdx);
+            for (int j = i + 1; j < n && j - (i + 1) <= 60; j++) {
+                char c = s.charAt(j);
+                boolean matchesClose = c == close || (qIdx == 0 && (c == '\'' || c == '’'));
+                if (!matchesClose) continue;
+                if ((c == '\'' || c == '’')
+                        && j > i + 1 && j + 1 < n
+                        && Character.isLetterOrDigit(s.charAt(j - 1))
+                        && Character.isLetterOrDigit(s.charAt(j + 1))) {
+                    continue;
+                }
+                if (j > i + 1) {
+                    return new int[]{i, j};
+                }
+                break;
+            }
+        }
+        return null;
+    }
+
     public static Extracted extractCandidates(String rawTitle, String rawArtist) {
         String t0 = YT_SUFFIX.matcher(nfkc(rawTitle)).replaceAll("").trim();
         String cleanA = cleanArtistChannel(rawArtist);
         List<String> titleCands = new ArrayList<>();
         List<String> artistCands = new ArrayList<>();
 
-        Matcher qm = QUOTED_SONG.matcher(t0);
-        if (qm.find()) {
-            SplitBilingual qSplit = splitBilingual(qm.group(1));
+        int[] qSpan = findQuotedSongSpan(t0);
+        if (qSpan != null) {
+            SplitBilingual qSplit = splitBilingual(t0.substring(qSpan[0] + 1, qSpan[1]));
             if (!qSplit.primary.isEmpty() && !BRACKET_NOISE.matcher(qSplit.primary).find()) {
                 List<String> qItems = new ArrayList<>();
                 qItems.add(qSplit.primary);
                 qItems.addAll(qSplit.alts);
                 addUniqueClean(titleCands, qItems);
-                String beforeQ = t0.substring(0, qm.start()).trim();
+                String beforeQ = t0.substring(0, qSpan[0]).trim();
                 if (!beforeQ.isEmpty()) {
                     SplitBilingual bSplit = splitBilingual(beforeQ);
                     List<String> bItems = new ArrayList<>();
