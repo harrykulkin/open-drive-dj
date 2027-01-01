@@ -54,6 +54,7 @@ public class DjRemoteActivity extends Activity {
     public static final String ACTION_ASK_DJ = DjRemoteActionPlanner.ACTION_ASK_DJ;
     public static final String EXTRA_QUERY = DjRemoteActionPlanner.EXTRA_QUERY;
     private static final long REFRESH_INTERVAL_MS = 2000L;
+    private static final long ZERO_KEY_RESOLVE_WATCHDOG_MS = 4500L;
     private static final int REQ_RECORD_AUDIO = 201;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -583,29 +584,49 @@ public class DjRemoteActivity extends Activity {
         }
         sendBtn.setEnabled(false);
         appendDjBubble(getString(R.string.fb_searching_fmt, query), Color.rgb(124, 231, 255));
+        final Runnable watchdog = () -> {
+            if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
+                return;
+            }
+            searchSeq.incrementAndGet();
+            sendBtn.setEnabled(true);
+            openZeroKeySearchFallback(query);
+        };
+        mainHandler.postDelayed(watchdog, ZERO_KEY_RESOLVE_WATCHDOG_MS);
         searchExecutor.execute(() -> {
-            String directUrl = YouTubeZeroKeyResolver.resolveFirstWatchUrl(query);
+            String directUrl = "";
+            try {
+                directUrl = YouTubeZeroKeyResolver.resolveFirstWatchUrl(query);
+            } catch (Throwable ignored) {
+                directUrl = "";
+            }
+            final String resolvedUrl = directUrl;
             mainHandler.post(() -> {
+                mainHandler.removeCallbacks(watchdog);
                 if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
                     return;
                 }
                 sendBtn.setEnabled(true);
-                if (!directUrl.isEmpty() && PlaybackRouter.isAllowedWatchUrl(directUrl)) {
+                if (!resolvedUrl.isEmpty() && PlaybackRouter.isAllowedWatchUrl(resolvedUrl)) {
                     LocalTasteStore.recordPlay(this, query);
-                    PlaybackRouter.playUrl(this, directUrl, query, playbackCallback);
+                    PlaybackRouter.playUrl(this, resolvedUrl, query, playbackCallback);
                     appendDjBubble(getString(R.string.fb_launching_fmt, query), Color.rgb(74, 222, 128));
                     scheduleQuickRefresh();
                 } else {
-                    boolean launched = PlaybackRouter.playSearchIntent(this, query);
-                    if (launched) {
-                        LocalTasteStore.recordPlay(this, query);
-                        appendDjBubble(getString(R.string.fb_zero_key_opened_fmt, query), Color.rgb(124, 231, 255));
-                    } else {
-                        appendDjBubble(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
-                    }
+                    openZeroKeySearchFallback(query);
                 }
             });
         });
+    }
+
+    private void openZeroKeySearchFallback(String query) {
+        boolean launched = PlaybackRouter.playSearchIntent(this, query);
+        if (launched) {
+            LocalTasteStore.recordPlay(this, query);
+            appendDjBubble(getString(R.string.fb_zero_key_opened_fmt, query), Color.rgb(124, 231, 255));
+        } else {
+            appendDjBubble(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
+        }
     }
 
     private void searchYouTubeCandidates(String apiKey, String query) {
@@ -614,27 +635,33 @@ public class DjRemoteActivity extends Activity {
         appendDjBubble(getString(R.string.fb_searching_fmt, query), Color.rgb(124, 231, 255));
 
         searchExecutor.execute(() -> {
-            List<YouTubeApiClient.SearchResult> rawResults = YouTubeApiClient.searchMusicVideos(
-                    apiKey, query, null, YouTubeApiClient.DEFAULT_MAX_RESULTS);
-            List<DjQueue.Item> items = new ArrayList<>();
-            for (YouTubeApiClient.SearchResult r : rawResults) {
-                items.add(r.toQueueItem());
+            List<DjQueue.Item> filtered = Collections.emptyList();
+            try {
+                List<YouTubeApiClient.SearchResult> rawResults = YouTubeApiClient.searchMusicVideos(
+                        apiKey, query, null, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                List<DjQueue.Item> items = new ArrayList<>();
+                for (YouTubeApiClient.SearchResult r : rawResults) {
+                    items.add(r.toQueueItem());
+                }
+                filtered = DjRemoteActionPlanner.filterCandidates(
+                        items, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+            } catch (Throwable ignored) {
+                filtered = Collections.emptyList();
             }
-            List<DjQueue.Item> filtered = DjRemoteActionPlanner.filterCandidates(
-                    items, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+            final List<DjQueue.Item> finalFiltered = filtered;
 
             mainHandler.post(() -> {
                 if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
                     return;
                 }
                 sendBtn.setEnabled(true);
-                if (filtered.isEmpty()) {
+                if (finalFiltered.isEmpty()) {
                     appendDjBubble(getString(R.string.fb_no_candidates), Color.rgb(251, 191, 36));
                     return;
                 }
-                appendDjBubble(getString(R.string.fb_select_candidate_fmt, filtered.size()),
+                appendDjBubble(getString(R.string.fb_select_candidate_fmt, finalFiltered.size()),
                         Color.rgb(74, 222, 128));
-                appendCandidateCards(filtered);
+                appendCandidateCards(finalFiltered);
             });
         });
     }

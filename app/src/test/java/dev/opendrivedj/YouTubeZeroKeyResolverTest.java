@@ -13,6 +13,7 @@ public final class YouTubeZeroKeyResolverTest {
         fallsBackToGenericVideoId();
         handlesEmptyAndMalformedHtml();
         buildsValidatedWatchUrl();
+        extractsVideoRendererFromLargeHtmlQuickly();
     }
 
     @Test
@@ -33,6 +34,11 @@ public final class YouTubeZeroKeyResolverTest {
     @Test
     public void testBuildsValidatedWatchUrl() {
         buildsValidatedWatchUrl();
+    }
+
+    @Test
+    public void testExtractsVideoRendererFromLargeHtmlQuickly() {
+        extractsVideoRendererFromLargeHtmlQuickly();
     }
 
     public static void extractsVideoRendererOverGenericId() {
@@ -65,5 +71,18 @@ public final class YouTubeZeroKeyResolverTest {
         assertTrue(PlaybackRouter.isAllowedWatchUrl(url), "allowed by PlaybackRouter");
         assertEquals("", YouTubeZeroKeyResolver.buildWatchUrl("bad"), "rejects invalid id");
         assertEquals("", YouTubeZeroKeyResolver.buildWatchUrl(null), "rejects null id");
+    }
+
+    public static void extractsVideoRendererFromLargeHtmlQuickly() {
+        StringBuilder sb = new StringBuilder(1_000_000);
+        for (int i = 0; i < 900_000 / 10; i++) {
+            sb.append("0123456789");
+        }
+        sb.append("\"videoRenderer\":{\"videoId\":\"DRdAgeHuL_g\",\"title\":\"drive\"}");
+        long t0 = System.nanoTime();
+        String id = YouTubeZeroKeyResolver.extractFirstVideoId(sb.toString());
+        long dtMs = (System.nanoTime() - t0) / 1_000_000L;
+        assertEquals("DRdAgeHuL_g", id, "finds videoRenderer near 900KB");
+        assertTrue(dtMs < 1000L, "extraction completes quickly (" + dtMs + "ms)");
     }
 }

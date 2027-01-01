@@ -19,9 +19,11 @@ import java.util.regex.Pattern;
  */
 public final class YouTubeZeroKeyResolver {
     private static final String SEARCH_PAGE_URL = "https://www.youtube.com/results?search_query=";
-    private static final int CONNECT_TIMEOUT_MS = 4000;
-    private static final int READ_TIMEOUT_MS = 5000;
+    private static final int CONNECT_TIMEOUT_MS = 2500;
+    private static final int READ_TIMEOUT_MS = 3000;
+    private static final long MAX_WALL_TIMEOUT_NS = 3_500_000_000L;
     private static final int MAX_HTML_CHARS = 1_800_000;
+    private static final int OVERLAP_CHARS = 128;
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                     + "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -91,7 +93,7 @@ public final class YouTubeZeroKeyResolver {
             if (conn.getResponseCode() != 200) {
                 return "";
             }
-            String html = readLimited(conn.getInputStream(), MAX_HTML_CHARS);
+            String html = readLimited(conn.getInputStream(), MAX_HTML_CHARS, System.nanoTime() + MAX_WALL_TIMEOUT_NS);
             return extractFirstVideoId(html);
         } catch (Exception ignored) {
             return "";
@@ -102,18 +104,28 @@ public final class YouTubeZeroKeyResolver {
         }
     }
 
-    private static String readLimited(InputStream in, int maxChars) throws Exception {
+    /**
+     * Reads at most {@code maxChars} within {@code deadlineNanos}, scanning only each newly
+     * appended window (+ small overlap) so extraction stays O(N) even when {@code videoRenderer}
+     * appears near ~900 KB into YouTube's search HTML.
+     */
+    static String readLimited(InputStream in, int maxChars, long deadlineNanos) throws Exception {
         StringBuilder sb = new StringBuilder(Math.min(maxChars, 131_072));
         try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
             char[] buf = new char[16_384];
             int total = 0;
             int n;
             while ((n = br.read(buf)) != -1 && total < maxChars) {
+                if (System.nanoTime() >= deadlineNanos) {
+                    break;
+                }
                 int take = Math.min(n, maxChars - total);
+                int prevLen = sb.length();
                 sb.append(buf, 0, take);
                 total += take;
-                // Stop early once we have found a real videoRenderer entry.
-                if (total >= 65_536 && VIDEO_RENDERER_ID_PATTERN.matcher(sb).find()) {
+                // Stop early once a real videoRenderer entry appears in the new window.
+                int scanFrom = Math.max(0, prevLen - OVERLAP_CHARS);
+                if (VIDEO_RENDERER_ID_PATTERN.matcher(sb).find(scanFrom)) {
                     break;
                 }
             }
