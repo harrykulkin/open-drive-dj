@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OpenDriveDJ</string>
+    <string name="settings_title">OpenDriveDJ 설정</string>
+    <string name="settings_subtitle">BYOK API 키는 AndroidKeyStore AES-256-GCM으로 기기에 암호화 저장됩니다.</string>
+    <string name="notif_channel_name">드라이빙 DJ</string>
+    <string name="notif_channel_desc">Android Auto 음성 DJ 세션</string>
+
+    <!-- Common -->
+    <string name="btn_open_dj_remote">DJ 리모컨 열기</string>
+    <string name="btn_settings">설정</string>
+    <string name="btn_save_settings">설정 저장</string>
+    <string name="btn_preview_overlay">가사 오버레이 미리보기</string>
+    <string name="btn_pick">선곡</string>
+    <string name="btn_prev">이전곡</string>
+    <string name="btn_play">재생</string>
+    <string name="btn_pause">일시정지</string>
+    <string name="btn_next">다음곡</string>
+    <string name="btn_lyrics_on">가사: 켜짐</string>
+    <string name="btn_lyrics_off">가사: 꺼짐</string>
+    <string name="btn_mini">미니</string>
+    <string name="action_grant">허용</string>
+    <string name="action_allow">요청</string>
+    <string name="action_open">열기</string>
+    <string name="badge_on">켜짐</string>
+    <string name="badge_off">꺼짐</string>
+
+    <!-- Settings -->
+    <string name="section_permissions">권한 체크리스트</string>
+    <string name="perm_notif_access">알림 접근 (미디어 세션)</string>
+    <string name="perm_overlay">다른 앱 위에 표시 (가사)</string>
+    <string name="perm_mic">마이크 (RECORD_AUDIO)</string>
+    <string name="perm_post_notif">알림 (POST_NOTIFICATIONS)</string>
+    <string name="perm_assist">브라우저 음소거 해제 보조</string>
+
+    <string name="section_player_target">재생 앱</string>
+    <string name="player_any_active">현재 재생 중인 앱</string>
+    <string name="section_overlay_mode">가사 오버레이 모드</string>
+    <string name="overlay_mode_off">끄기</string>
+    <string name="overlay_mode_mini">미니 바</string>
+    <string name="overlay_mode_fullscreen">전체 화면</string>
+
+    <string name="section_aa_options">Android Auto 옵션</string>
+    <string name="opt_aa_mirror">현재 가사를 AA 부제목에 표시</string>
+    <string name="opt_aa_auto_overlay">재생 시 가사 오버레이 자동 열기</string>
+    <string name="opt_aa_announce_track">DJ 응답을 TTS로 안내</string>
+
+    <string name="section_lyrics_providers">추가 가사 소스 (선택, 기본 꺼짐)</string>
+    <string name="opt_fallback_lyrics">보조 가사 소스 (NetEase / QQ)</string>
+    <string name="opt_comment_tracklist">모음집 댓글 트랙리스트 분석</string>
+    <string name="hint_comment_tracklist_enabled">YouTube commentThreads.list 사용 (영상당 쿼터 1, 캐시됨).</string>
+    <string name="hint_comment_tracklist_no_key">댓글 트랙리스트를 가져오려면 아래에 YouTube Data API v3 키(BYOK)를 입력하세요.</string>
+
+    <string name="section_tts_settings">TTS 음성 설정</string>
+    <string name="label_tts_rate">말하기 속도 (0.5 - 2.0, 기본 1.0)</string>
+    <string name="label_tts_pitch">음높이 (0.5 - 2.0, 기본 1.0)</string>
+    <string name="hint_tts_byok_planned">BYOK 스트리밍 TTS(/audio/speech)는 Phase 4 예정입니다.</string>
+
+    <string name="section_youtube_key">YouTube Data API v3 키 (BYOK)</string>
+    <string name="hint_youtube_key">YouTube API 키 (선택)</string>
+
+    <string name="section_llm_provider">LLM 제공자 (BYOK)</string>
+    <string name="label_llm_key">API 키 (선택)</string>
+    <string name="hint_llm_key">LLM API 키 (선택)</string>
+    <string name="label_llm_base_url">Base URL</string>
+    <string name="hint_llm_base_url">Base URL (OpenAI 호환)</string>
+    <string name="label_llm_model">모델</string>
+    <string name="hint_llm_model">모델 이름</string>
+
+    <string name="preview_sample_title">밤편지</string>
+    <string name="preview_sample_artist">아이유</string>
+
+    <!-- Toasts -->
+    <string name="toast_saved_encrypted">저장했습니다 (키 암호화됨)</string>
+    <string name="toast_perm_granted">권한을 허용했습니다</string>
+    <string name="toast_perm_denied">권한이 거부되었습니다</string>
+    <string name="toast_mic_already_granted">마이크 권한이 이미 허용되어 있습니다</string>
+    <string name="toast_notif_not_required">Android 13 미만에서는 필요하지 않습니다</string>
+    <string name="toast_notif_already_granted">알림 권한이 이미 허용되어 있습니다</string>
+    <string name="toast_grant_overlay_first">먼저 다른 앱 위에 표시 권한을 허용해 주세요</string>
+
+    <!-- DJ Remote -->
+    <string name="remote_title">OpenDriveDJ 리모컨</string>
+    <string name="remote_subtitle">별도 포트·서버 없이 곡을 선곡하거나 명령을 보냅니다.</string>
+    <string name="status_no_active_track">재생 중인 곡 없음</string>
+    <string name="status_playing_fmt">재생 중: %1$s</string>
+    <string name="status_paused_fmt">일시정지: %1$s</string>
+    <string name="section_dj_pick">DJ 선곡 / 명령</string>
+    <string name="hint_dj_input">곡명, 가수 또는 명령어 (예: 다음곡)</string>
+    <string name="section_playback_controls">재생 제어</string>
+    <string name="section_candidates">검색 결과</string>
+    <string name="fb_confirmed_fmt">확인됨: %1$s</string>
+    <string name="fb_skipped_prev">이전곡으로 이동했습니다</string>
+    <string name="fb_no_prev">이전곡이 없습니다</string>
+    <string name="fb_toggled_play_pause">재생/일시정지를 전환했습니다</string>
+    <string name="fb_skipped_next">다음곡으로 이동했습니다</string>
+    <string name="fb_queue_empty_pick">대기열이 비었습니다 — 위에서 곡을 선곡하세요</string>
+    <string name="fb_enter_query">곡명, 가수 또는 명령어를 입력하세요.</string>
+    <string name="fb_paused">재생을 일시정지했습니다</string>
+    <string name="fb_resumed">재생을 다시 시작했습니다</string>
+    <string name="fb_queue_empty">대기열이 비어 있습니다</string>
+    <string name="fb_lyrics_hidden">가사 오버레이를 닫았습니다</string>
+    <string name="fb_lyrics_requested">가사 오버레이를 열었습니다</string>
+    <string name="fb_ready">준비되었습니다.</string>
+    <string name="fb_zero_key_opened_fmt">키 없이 검색 모드: \"%1$s\" 검색을 열었습니다. 후보 목록을 보려면 설정에서 YouTube API 키를 입력하세요.</string>
+    <string name="fb_launch_search_failed">재생 앱 검색 화면을 열지 못했습니다.</string>
+    <string name="fb_searching_fmt">YouTube에서 \"%1$s\" 검색 중...</string>
+    <string name="fb_no_candidates">재생 가능한 후보가 없습니다. 검색어나 API 쿼터를 확인하세요.</string>
+    <string name="fb_select_candidate_fmt">아래에서 곡을 선택하세요 (%1$d곡).</string>
+    <string name="fb_launching_fmt">재생 시작: %1$s</string>
+
+    <!-- Karaoke & Lyrics Tracker -->
+    <string name="karaoke_title">OpenDriveDJ 가라오케</string>
+    <string name="karaoke_waiting">재생 중인 곡 대기 중...</string>
+    <string name="karaoke_searching">가사 검색 중...</string>
+    <string name="lyrics_loading">♪ 가사 불러오는 중...</string>
+    <string name="lyrics_not_found">싱크 가사를 찾지 못했습니다</string>
+    <string name="lyrics_status_searching">가사 검색 중...</string>
+    <string name="lyrics_status_unavailable">가사 없음</string>
+    <string name="lyrics_status_synced">싱크 가사</string>
+    <string name="lyrics_status_plain">일반 가사</string>
+    <string name="lyrics_offset_fmt"> · 싱크 %1$+.1f초</string>
+
+    <!-- Android Auto & Foreground Service -->
+    <string name="aa_ready_subtitle">음성 명령 대기 중</string>
+    <string name="aa_item_voice_title">DJ에게 요청</string>
+    <string name="aa_item_voice_subtitle">음성으로 음악 재생</string>
+    <string name="aa_item_lyrics_title">가사 오버레이</string>
+    <string name="aa_item_lyrics_subtitle">싱크 가사 보기</string>
+    <string name="aa_mic_required">마이크 권한이 필요합니다</string>
+    <string name="aa_listening">듣는 중...</string>
+    <string name="aa_thinking">생각 중...</string>
+    <string name="notif_text_listening">음성 명령을 듣고 있습니다</string>
+    <string name="notif_text_ready">음성 DJ 준비 완료</string>
+
+    <!-- Spoken DJ replies -->
+    <string name="dj_reply_paused">일시정지했습니다.</string>
+    <string name="dj_reply_resuming">재생을 다시 시작합니다.</string>
+    <string name="dj_reply_next">다음 곡으로 넘깁니다.</string>
+    <string name="dj_reply_no_next">대기열에 다음 곡이 없습니다.</string>
+    <string name="dj_reply_prev">이전 곡으로 돌아갑니다.</string>
+    <string name="dj_reply_no_prev">이전 곡이 없습니다.</string>
+    <string name="dj_reply_stop_voice">음성 모드를 종료합니다.</string>
+    <string name="dj_reply_lyrics_open">가사 오버레이를 엽니다.</string>
+    <string name="dj_reply_lyrics_close">가사 오버레이를 닫습니다.</string>
+    <string name="dj_reply_now_playing_fmt">지금 나오는 곡은 %1$s 입니다.</string>
+    <string name="dj_reply_nothing_playing">지금 재생 중인 곡이 없습니다.</string>
+    <string name="dj_reply_zero_key_fmt">API 키 없이 %1$s 검색을 엽니다.</string>
+    <string name="dj_reply_search_failed">재생 앱 검색을 열지 못했습니다. 자동 재생은 설정에서 YouTube API 키를 추가해 주세요.</string>
+    <string name="dj_reply_not_found_fmt">%1$s에 맞는 곡을 찾지 못했습니다.</string>
+    <string name="dj_reply_playing_fmt">%1$s 재생합니다.</string>
+    <string name="dj_reply_help">노래 틀어줘, 다음곡, 가사 보여줘처럼 말해 보세요.</string>
+</resources>

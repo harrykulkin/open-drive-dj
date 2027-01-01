@@ -10,6 +10,8 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 
+import dev.opendrivedj.settings.SecureSettingsStore;
+
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -110,11 +112,35 @@ public final class VoiceInputController {
 
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag());
+        String langTag = resolveLanguageTag(
+                SecureSettingsStore.getSpeechLanguageTag(ctx),
+                Locale.getDefault());
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         listening = true;
         recognizer.startListening(intent);
         main.postDelayed(endpointTick, 250L);
+    }
+
+    /**
+     * Resolves the BCP-47 tag for SpeechRecognizer.
+     * Uses an explicit configured override when present, otherwise follows device locale.
+     */
+    public static String resolveLanguageTag(String configuredTag, Locale deviceLocale) {
+        if (configuredTag != null && !configuredTag.trim().isEmpty()) {
+            return configuredTag.trim();
+        }
+        Locale loc = deviceLocale == null ? Locale.US : deviceLocale;
+        String lang = loc.getLanguage();
+        if ("ko".equalsIgnoreCase(lang) && loc.getCountry().isEmpty()) {
+            return "ko-KR";
+        }
+        String tag = loc.toLanguageTag();
+        if (tag == null || tag.isEmpty() || "und".equalsIgnoreCase(tag)) {
+            return "en-US";
+        }
+        return tag;
     }
 
     private void commitText(String text) {

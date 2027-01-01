@@ -48,6 +48,12 @@ public final class DjRemoteActionPlannerTest {
                 DjRemoteActionPlanner.plan("계속 틀어", false).type, "resume command");
         assertEquals(DjRemoteActionPlanner.ActionType.NEXT,
                 DjRemoteActionPlanner.plan("다음 곡", true).type, "next command");
+        assertEquals(DjRemoteActionPlanner.ActionType.NEXT,
+                DjRemoteActionPlanner.plan("다음곡", true).type, "next compact command");
+        assertEquals(DjRemoteActionPlanner.ActionType.PREV,
+                DjRemoteActionPlanner.plan("이전곡", false).type, "prev compact command");
+        assertEquals(DjRemoteActionPlanner.ActionType.PAUSE,
+                DjRemoteActionPlanner.plan("멈춰", true).type, "pause short command");
         assertEquals(DjRemoteActionPlanner.ActionType.PREV,
                 DjRemoteActionPlanner.plan("previous song", false).type, "prev command");
         assertEquals(DjRemoteActionPlanner.ActionType.KARAOKE_OPEN,

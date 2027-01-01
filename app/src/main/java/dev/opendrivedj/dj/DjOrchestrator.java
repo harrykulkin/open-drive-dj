@@ -2,6 +2,7 @@ package dev.opendrivedj.dj;
 
 import android.content.Context;
 
+import dev.opendrivedj.R;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
 import dev.opendrivedj.overlay.LyricsTracker;
 import dev.opendrivedj.playback.ActiveTrackContext;
@@ -119,33 +120,33 @@ public final class DjOrchestrator {
         switch (intent.type) {
             case PAUSE:
                 PlaybackRouter.setPlaying(app, false);
-                return new Outcome("Paused.", true);
+                return new Outcome(app.getString(R.string.dj_reply_paused), true);
             case RESUME:
                 PlaybackRouter.setPlaying(app, true);
-                return new Outcome("Resuming playback.", true);
+                return new Outcome(app.getString(R.string.dj_reply_resuming), true);
             case NEXT: {
                 boolean ok = PlaybackRouter.skipOrQueueFallback(app, true, overlayCallback(app));
-                return new Outcome(ok ? "Skipping to the next track." : "No next track in queue.", true);
+                return new Outcome(app.getString(ok ? R.string.dj_reply_next : R.string.dj_reply_no_next), true);
             }
             case PREV: {
                 boolean ok = PlaybackRouter.skipOrQueueFallback(app, false, overlayCallback(app));
-                return new Outcome(ok ? "Going back." : "No previous track.", true);
+                return new Outcome(app.getString(ok ? R.string.dj_reply_prev : R.string.dj_reply_no_prev), true);
             }
             case STOP_VOICE:
-                return new Outcome("Stopping voice mode.", true);
+                return new Outcome(app.getString(R.string.dj_reply_stop_voice), true);
             case KARAOKE_OPEN:
                 LyricsOverlayManager.show(app, "", "");
-                return new Outcome("Opening lyrics overlay.", true);
+                return new Outcome(app.getString(R.string.dj_reply_lyrics_open), true);
             case KARAOKE_CLOSE:
                 LyricsOverlayManager.hide(app);
-                return new Outcome("Closing lyrics overlay.", true);
+                return new Outcome(app.getString(R.string.dj_reply_lyrics_close), true);
             case NOW_PLAYING: {
                 PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
                 ActiveTrackContext track = MediaSessionInspector.inspect(app, target);
                 if (track != null && track.hasTitle()) {
-                    return new Outcome("Now playing " + track.toSpokenLabel(), true);
+                    return new Outcome(app.getString(R.string.dj_reply_now_playing_fmt, track.toSpokenLabel()), true);
                 }
-                return new Outcome("Nothing is playing right now.", true);
+                return new Outcome(app.getString(R.string.dj_reply_nothing_playing), true);
             }
             case PLAY_QUERY:
             case UNKNOWN: {
@@ -159,9 +160,9 @@ public final class DjOrchestrator {
                     boolean launched = PlaybackRouter.playSearchIntent(app, query);
                     if (launched) {
                         LocalTasteStore.recordPlay(app, query);
-                        return new Outcome("Searching " + query + " without an API key.", true);
+                        return new Outcome(app.getString(R.string.dj_reply_zero_key_fmt, query), true);
                     }
-                    return new Outcome("Could not open player search. Add a YouTube API key in Settings for auto-play.", true);
+                    return new Outcome(app.getString(R.string.dj_reply_search_failed), true);
                 }
 
                 DjLlmClient.DjPlan plan = DjLlmClient.planFromUtterance(
@@ -191,7 +192,7 @@ public final class DjOrchestrator {
                 }
                 List<YouTubeApiClient.SearchResult> combinedResults = interleaveResults(resultBatches);
                 if (combinedResults.isEmpty()) {
-                    return new Outcome("Could not find a matching track for " + query, true);
+                    return new Outcome(app.getString(R.string.dj_reply_not_found_fmt, query), true);
                 }
                 List<DjQueue.Item> queueItems = new ArrayList<>();
                 for (YouTubeApiClient.SearchResult r : combinedResults) {
@@ -208,11 +209,11 @@ public final class DjOrchestrator {
                 PlaybackRouter.playUrl(app, first.watchUrl, first.title, overlayCallback(app));
                 String reply = (plan != null && !plan.spokenIntro.isEmpty())
                         ? plan.spokenIntro
-                        : ("Playing " + first.title);
+                        : app.getString(R.string.dj_reply_playing_fmt, first.title);
                 return new Outcome(reply, true);
             }
             default:
-                return new Outcome("Try asking to play a song, skip, or open lyrics.", true);
+                return new Outcome(app.getString(R.string.dj_reply_help), true);
         }
     }
 

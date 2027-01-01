@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import dev.opendrivedj.R;
 import dev.opendrivedj.auto.AutoDjMediaService;
 import dev.opendrivedj.lyrics.AaLyricFormatter;
 import dev.opendrivedj.lyrics.CommentTracklistParser;
@@ -189,18 +190,28 @@ public final class LyricsTracker {
                 l.onLyrics(w.prev, w.current, w.next, combinedBadge);
             }
         } else if (STATE.isFetching()) {
-            l.onLyrics("", "♪ Loading lyrics...", "", activeBadge);
+            l.onLyrics("", appCtx != null ? appCtx.getString(R.string.lyrics_loading) : "♪ Loading lyrics...", "", activeBadge);
         } else if (!STATE.getActiveTrackKey().isEmpty()
                 && !displayTitle.isEmpty() && !"OpenDriveDJ".equals(displayTitle)) {
-            l.onLyrics("", "♪ " + displayTitle, "Synced lyrics not found", activeBadge);
+            l.onLyrics("", "♪ " + displayTitle,
+                    appCtx != null ? appCtx.getString(R.string.lyrics_not_found) : "Synced lyrics not found",
+                    activeBadge);
         }
     }
 
     private static void emitStatus() {
-        String syncTag = activeTrack == null
-                ? (STATE.isFetching() ? "Searching lyrics..." : "Lyrics unavailable")
-                : (activeTrack.synced ? "Synced" : "Plain lyrics");
-        String offTag = offsetMs == 0L ? "" : String.format(" · offset %+.1fs", offsetMs / 1000.0);
+        String syncTag;
+        if (activeTrack == null) {
+            int res = STATE.isFetching() ? R.string.lyrics_status_searching : R.string.lyrics_status_unavailable;
+            syncTag = appCtx != null ? appCtx.getString(res) : (STATE.isFetching() ? "Searching lyrics..." : "Lyrics unavailable");
+        } else {
+            int res = activeTrack.synced ? R.string.lyrics_status_synced : R.string.lyrics_status_plain;
+            syncTag = appCtx != null ? appCtx.getString(res) : (activeTrack.synced ? "Synced" : "Plain lyrics");
+        }
+        String offTag = offsetMs == 0L ? ""
+                : (appCtx != null
+                ? appCtx.getString(R.string.lyrics_offset_fmt, offsetMs / 1000.0)
+                : String.format(" · offset %+.1fs", offsetMs / 1000.0));
         String badge = LrclibLyrics.combineBadges(
                 activeBadge,
                 activeTrack == null ? "" : activeTrack.badge);
@@ -369,7 +380,7 @@ public final class LyricsTracker {
                 emitStatus();
                 UiListener l = uiListener;
                 if (l != null) {
-                    l.onLyrics("", "♪ Loading lyrics...", "", activeBadge);
+                    l.onLyrics("", appCtx.getString(R.string.lyrics_loading), "", activeBadge);
                 }
                 final String fTitle = title;
                 final String fArtist = artist;
@@ -390,7 +401,7 @@ public final class LyricsTracker {
                         emitStatus();
                         UiListener l2 = uiListener;
                         if (fetched == null && l2 != null) {
-                            l2.onLyrics("", "♪ " + displayTitle, "Synced lyrics not found", activeBadge);
+                            l2.onLyrics("", "♪ " + displayTitle, appCtx.getString(R.string.lyrics_not_found), activeBadge);
                         }
                     });
                 });

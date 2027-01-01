@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import dev.opendrivedj.R;
 import dev.opendrivedj.playback.PlaybackRouter;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
@@ -70,7 +71,7 @@ public final class LyricsOverlayManager {
         final Context app = ctx.getApplicationContext();
         MAIN.post(() -> {
             if (!Settings.canDrawOverlays(app)) {
-                Toast.makeText(app, "Grant Overlay Permission first", Toast.LENGTH_SHORT).show();
+                Toast.makeText(app, app.getString(R.string.toast_grant_overlay_first), Toast.LENGTH_SHORT).show();
                 return;
             }
             overrideTitle = hintTitle == null ? "" : hintTitle.trim();

@@ -14,6 +14,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import dev.opendrivedj.R;
+
 /**
  * Full-screen landscape passenger karaoke overlay view.
  */
@@ -67,13 +69,13 @@ public final class FullscreenKaraokeView extends LinearLayout {
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setSingleLine(true);
-        titleView.setText("OpenDriveDJ Karaoke");
+        titleView.setText(ctx.getString(R.string.karaoke_title));
 
         statusView = new TextView(ctx);
         statusView.setTextColor(Color.rgb(148, 163, 184));
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusView.setSingleLine(true);
-        statusView.setText("Waiting for track...");
+        statusView.setText(ctx.getString(R.string.karaoke_waiting));
 
         meta.addView(titleView);
         meta.addView(statusView);
@@ -83,7 +85,7 @@ public final class FullscreenKaraokeView extends LinearLayout {
         top.addView(chip(ctx, "-0.5s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(-500L)));
         top.addView(chip(ctx, "+0.5s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(500L)));
         top.addView(chip(ctx, "+2s", Color.rgb(30, 41, 59), v -> listener.onOffsetDelta(2000L)));
-        top.addView(chip(ctx, "Mini", Color.rgb(30, 64, 175), v -> listener.onSwitchToMini()));
+        top.addView(chip(ctx, ctx.getString(R.string.btn_mini), Color.rgb(30, 64, 175), v -> listener.onSwitchToMini()));
         top.addView(chip(ctx, "↻", Color.rgb(30, 41, 59), v -> listener.onRefresh()));
         top.addView(chip(ctx, "✕", Color.rgb(153, 27, 27), v -> listener.onClose()));
         addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -111,7 +113,7 @@ public final class FullscreenKaraokeView extends LinearLayout {
         curView.setGravity(Gravity.CENTER);
         curView.setMaxLines(2);
         curView.setPadding(0, (int) (14 * dp), 0, (int) (14 * dp));
-        curView.setText("Searching lyrics...");
+        curView.setText(ctx.getString(R.string.karaoke_searching));
 
         nextView = new TextView(ctx);
         nextView.setTextColor(Color.rgb(203, 213, 225));

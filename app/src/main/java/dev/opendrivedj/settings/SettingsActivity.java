@@ -32,6 +32,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import dev.opendrivedj.R;
 import dev.opendrivedj.assist.BrowserUnmuteHook;
 import dev.opendrivedj.dj.DjRemoteActivity;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
@@ -79,10 +80,10 @@ public class SettingsActivity extends Activity {
         root.setPadding(pad, pad, pad, pad + (int) (16 * dp));
         scroll.addView(root);
 
-        root.addView(label("OpenDriveDJ Settings", 22, Color.WHITE));
-        root.addView(label("BYOK keys are encrypted locally with AndroidKeyStore AES-256-GCM.", 12, Color.rgb(148, 163, 184)));
+        root.addView(label(getString(R.string.settings_title), 22, Color.WHITE));
+        root.addView(label(getString(R.string.settings_subtitle), 12, Color.rgb(148, 163, 184)));
 
-        Button remoteBtn = button("Open DJ Remote", v ->
+        Button remoteBtn = button(getString(R.string.btn_open_dj_remote), v ->
                 startActivity(new Intent(this, DjRemoteActivity.class)));
         remoteBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(14, 116, 144)));
         LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
@@ -91,7 +92,7 @@ public class SettingsActivity extends Activity {
         root.addView(remoteBtn, remoteLp);
 
         // Onboarding Permissions Checklist Card
-        root.addView(section("Permissions Checklist"));
+        root.addView(section(getString(R.string.section_permissions)));
         LinearLayout permCard = new LinearLayout(this);
         permCard.setOrientation(LinearLayout.VERTICAL);
         permCard.setPadding((int) (12 * dp), (int) (10 * dp), (int) (12 * dp), (int) (10 * dp));
@@ -101,61 +102,67 @@ public class SettingsActivity extends Activity {
         cardBg.setStroke((int) Math.max(1, dp), Color.rgb(45, 62, 95));
         permCard.setBackground(cardBg);
 
-        badgeNotifAccess = addPermissionRow(permCard, "Notification Access (Media Sessions)", "Grant",
+        badgeNotifAccess = addPermissionRow(permCard, getString(R.string.perm_notif_access), getString(R.string.action_grant),
                 v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        badgeOverlay = addPermissionRow(permCard, "Overlay Permission (Lyrics)", "Grant",
+        badgeOverlay = addPermissionRow(permCard, getString(R.string.perm_overlay), getString(R.string.action_grant),
                 v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + getPackageName()))));
-        badgeMic = addPermissionRow(permCard, "Microphone (RECORD_AUDIO)", "Allow",
+        badgeMic = addPermissionRow(permCard, getString(R.string.perm_mic), getString(R.string.action_allow),
                 v -> requestMicPermission());
-        badgePostNotif = addPermissionRow(permCard, "Notifications (POST_NOTIFICATIONS)", "Allow",
+        badgePostNotif = addPermissionRow(permCard, getString(R.string.perm_post_notif), getString(R.string.action_allow),
                 v -> requestPostNotifPermission());
         if (BrowserUnmuteHook.isFlavorSupported()) {
-            badgeAssist = addPermissionRow(permCard, "Browser Unmute Assist", "Open",
+            badgeAssist = addPermissionRow(permCard, getString(R.string.perm_assist), getString(R.string.action_open),
                     v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         }
         root.addView(permCard);
 
         // Player target
-        root.addView(section("Player Target"));
+        root.addView(section(getString(R.string.section_player_target)));
         PlayerTarget[] targets = PlayerTarget.values();
         String[] targetNames = new String[targets.length];
         int selectedTarget = 0;
         PlayerTarget currentTarget = SecureSettingsStore.getPlayerTarget(this);
         for (int i = 0; i < targets.length; i++) {
-            targetNames[i] = targets[i].displayName;
+            targetNames[i] = targets[i] == PlayerTarget.ANY_ACTIVE
+                    ? getString(R.string.player_any_active)
+                    : targets[i].displayName;
             if (targets[i] == currentTarget) selectedTarget = i;
         }
         Spinner playerSpinner = darkSpinner(targetNames, selectedTarget);
         root.addView(playerSpinner);
 
         // Overlay mode
-        root.addView(section("Lyrics Overlay Mode"));
+        root.addView(section(getString(R.string.section_overlay_mode)));
         SecureSettingsStore.OverlayMode[] modes = SecureSettingsStore.OverlayMode.values();
         String[] modeNames = new String[modes.length];
         int selectedMode = 0;
         SecureSettingsStore.OverlayMode currentMode = SecureSettingsStore.getOverlayMode(this);
         for (int i = 0; i < modes.length; i++) {
-            modeNames[i] = modes[i].name();
+            modeNames[i] = switch (modes[i]) {
+                case OFF -> getString(R.string.overlay_mode_off);
+                case MINI -> getString(R.string.overlay_mode_mini);
+                case FULLSCREEN -> getString(R.string.overlay_mode_fullscreen);
+            };
             if (modes[i] == currentMode) selectedMode = i;
         }
         Spinner overlaySpinner = darkSpinner(modeNames, selectedMode);
         root.addView(overlaySpinner);
 
         // Android Auto options
-        root.addView(section("Android Auto Options"));
-        CheckBox cbMirror = checkbox("Mirror active lyric line to AA subtitle", SecureSettingsStore.isAaLyricMirrorEnabled(this));
-        CheckBox cbAutoOverlay = checkbox("Auto-open lyrics overlay on playback", SecureSettingsStore.isAaAutoOverlayEnabled(this));
-        CheckBox cbAnnounce = checkbox("Speak DJ reply via TTS", SecureSettingsStore.isAaAnnounceTrackEnabled(this));
+        root.addView(section(getString(R.string.section_aa_options)));
+        CheckBox cbMirror = checkbox(getString(R.string.opt_aa_mirror), SecureSettingsStore.isAaLyricMirrorEnabled(this));
+        CheckBox cbAutoOverlay = checkbox(getString(R.string.opt_aa_auto_overlay), SecureSettingsStore.isAaAutoOverlayEnabled(this));
+        CheckBox cbAnnounce = checkbox(getString(R.string.opt_aa_announce_track), SecureSettingsStore.isAaAnnounceTrackEnabled(this));
         root.addView(cbMirror);
         root.addView(cbAutoOverlay);
         root.addView(cbAnnounce);
 
         // Opt-in Lyrics Providers (default OFF)
-        root.addView(section("Lyrics Providers (Opt-in, Default OFF)"));
-        CheckBox cbFallbackLyrics = checkbox("Fallback providers (NetEase / QQ)",
+        root.addView(section(getString(R.string.section_lyrics_providers)));
+        CheckBox cbFallbackLyrics = checkbox(getString(R.string.opt_fallback_lyrics),
                 SecureSettingsStore.isFallbackLyricsProvidersEnabled(this));
-        CheckBox cbCommentTracklist = checkbox("Parse comment tracklists for compilations",
+        CheckBox cbCommentTracklist = checkbox(getString(R.string.opt_comment_tracklist),
                 SecureSettingsStore.isCommentTracklistEnabled(this));
         commentTracklistHint = label("", 11, Color.rgb(251, 191, 36));
         root.addView(cbFallbackLyrics);
@@ -163,23 +170,23 @@ public class SettingsActivity extends Activity {
         root.addView(commentTracklistHint);
 
         // TTS Voice Tuning (BYOK streaming TTS deferred to Phase 4)
-        root.addView(section("TTS Voice Settings"));
-        root.addView(label("Speech rate (0.5 - 2.0, default 1.0)", 12, Color.rgb(203, 213, 225)));
-        EditText ttsRateInput = plainInput("Speech rate (0.5 - 2.0, default 1.0)",
+        root.addView(section(getString(R.string.section_tts_settings)));
+        root.addView(label(getString(R.string.label_tts_rate), 12, Color.rgb(203, 213, 225)));
+        EditText ttsRateInput = plainInput(getString(R.string.label_tts_rate),
                 String.valueOf(SecureSettingsStore.getTtsSpeechRate(this)));
         root.addView(ttsRateInput);
-        root.addView(label("Pitch (0.5 - 2.0, default 1.0)", 12, Color.rgb(203, 213, 225)));
-        EditText ttsPitchInput = plainInput("Pitch (0.5 - 2.0, default 1.0)",
+        root.addView(label(getString(R.string.label_tts_pitch), 12, Color.rgb(203, 213, 225)));
+        EditText ttsPitchInput = plainInput(getString(R.string.label_tts_pitch),
                 String.valueOf(SecureSettingsStore.getTtsPitch(this)));
         root.addView(ttsPitchInput);
-        root.addView(label("BYOK streaming TTS (/audio/speech) is planned for Phase 4.", 11, Color.rgb(148, 163, 184)));
+        root.addView(label(getString(R.string.hint_tts_byok_planned), 11, Color.rgb(148, 163, 184)));
 
         // BYOK Keys
-        root.addView(section("YouTube Data API v3 Key (BYOK)"));
-        EditText ytKeyInput = secretInput("Optional YouTube API key", SecureSettingsStore.getYouTubeApiKey(this));
+        root.addView(section(getString(R.string.section_youtube_key)));
+        EditText ytKeyInput = secretInput(getString(R.string.hint_youtube_key), SecureSettingsStore.getYouTubeApiKey(this));
         root.addView(ytKeyInput);
 
-        root.addView(section("LLM Provider (BYOK)"));
+        root.addView(section(getString(R.string.section_llm_provider)));
         SecureSettingsStore.LlmProvider[] providers = SecureSettingsStore.LlmProvider.values();
         String[] providerNames = new String[providers.length];
         int selectedProvider = 0;
@@ -191,18 +198,18 @@ public class SettingsActivity extends Activity {
         Spinner llmSpinner = darkSpinner(providerNames, selectedProvider);
         root.addView(llmSpinner);
 
-        root.addView(label("API key (optional)", 12, Color.rgb(203, 213, 225)));
-        EditText llmKeyInput = secretInput("Optional LLM API key", SecureSettingsStore.getLlmApiKey(this));
+        root.addView(label(getString(R.string.label_llm_key), 12, Color.rgb(203, 213, 225)));
+        EditText llmKeyInput = secretInput(getString(R.string.hint_llm_key), SecureSettingsStore.getLlmApiKey(this));
         root.addView(llmKeyInput);
-        root.addView(label("Base URL", 12, Color.rgb(203, 213, 225)));
-        EditText llmBaseInput = plainInput("Base URL (OpenAI-compatible)", SecureSettingsStore.getLlmBaseUrl(this));
+        root.addView(label(getString(R.string.label_llm_base_url), 12, Color.rgb(203, 213, 225)));
+        EditText llmBaseInput = plainInput(getString(R.string.hint_llm_base_url), SecureSettingsStore.getLlmBaseUrl(this));
         root.addView(llmBaseInput);
-        root.addView(label("Model", 12, Color.rgb(203, 213, 225)));
-        EditText llmModelInput = plainInput("Model name", SecureSettingsStore.getLlmModel(this));
+        root.addView(label(getString(R.string.label_llm_model), 12, Color.rgb(203, 213, 225)));
+        EditText llmModelInput = plainInput(getString(R.string.hint_llm_model), SecureSettingsStore.getLlmModel(this));
         root.addView(llmModelInput);
 
         // Actions
-        Button saveBtn = button("Save Settings", v -> {
+        Button saveBtn = button(getString(R.string.btn_save_settings), v -> {
             SecureSettingsStore.setPlayerTarget(this, targets[playerSpinner.getSelectedItemPosition()]);
             SecureSettingsStore.setOverlayMode(this, modes[overlaySpinner.getSelectedItemPosition()]);
             SecureSettingsStore.setAaLyricMirrorEnabled(this, cbMirror.isChecked());
@@ -218,15 +225,17 @@ public class SettingsActivity extends Activity {
             SecureSettingsStore.setLlmBaseUrl(this, llmBaseInput.getText().toString());
             SecureSettingsStore.setLlmModel(this, llmModelInput.getText().toString());
             refreshCommentTracklistHint();
-            Toast.makeText(this, "Saved (keys encrypted)", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.toast_saved_encrypted), Toast.LENGTH_SHORT).show();
         });
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         btnLp.topMargin = (int) (10 * dp);
         root.addView(saveBtn, btnLp);
 
-        Button previewBtn = button("Preview Lyrics Overlay", v ->
-                LyricsOverlayManager.show(this, "Through the Night", "IU"));
+        Button previewBtn = button(getString(R.string.btn_preview_overlay), v ->
+                LyricsOverlayManager.show(this,
+                        getString(R.string.preview_sample_title),
+                        getString(R.string.preview_sample_artist)));
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         previewLp.topMargin = (int) (8 * dp);
@@ -258,10 +267,10 @@ public class SettingsActivity extends Activity {
         if (commentTracklistHint == null) return;
         boolean hasKey = !SecureSettingsStore.getYouTubeApiKey(this).isEmpty();
         if (hasKey) {
-            commentTracklistHint.setText("Uses YouTube commentThreads.list (1 quota unit/video, cached).");
+            commentTracklistHint.setText(getString(R.string.hint_comment_tracklist_enabled));
             commentTracklistHint.setTextColor(Color.rgb(148, 163, 184));
         } else {
-            commentTracklistHint.setText("Requires a YouTube Data API v3 key (BYOK) below to fetch comment tracklists.");
+            commentTracklistHint.setText(getString(R.string.hint_comment_tracklist_no_key));
             commentTracklistHint.setTextColor(Color.rgb(251, 191, 36));
         }
     }
@@ -273,13 +282,15 @@ public class SettingsActivity extends Activity {
         if (requestCode == REQ_RECORD_AUDIO || requestCode == REQ_POST_NOTIFICATIONS) {
             boolean granted = grantResults != null && grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            Toast.makeText(this, granted ? "Permission granted" : "Permission denied", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,
+                    getString(granted ? R.string.toast_perm_granted : R.string.toast_perm_denied),
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
     private void requestMicPermission() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Microphone already granted", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.toast_mic_already_granted), Toast.LENGTH_SHORT).show();
             return;
         }
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
@@ -287,11 +298,11 @@ public class SettingsActivity extends Activity {
 
     private void requestPostNotifPermission() {
         if (Build.VERSION.SDK_INT < 33) {
-            Toast.makeText(this, "Not required on Android < 13", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.toast_notif_not_required), Toast.LENGTH_SHORT).show();
             return;
         }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Notifications already granted", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.toast_notif_already_granted), Toast.LENGTH_SHORT).show();
             return;
         }
         requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIFICATIONS);
@@ -327,7 +338,7 @@ public class SettingsActivity extends Activity {
     private void setBadge(TextView tv, boolean granted) {
         if (tv == null) return;
         float dp = getResources().getDisplayMetrics().density;
-        tv.setText(granted ? "ON" : "OFF");
+        tv.setText(getString(granted ? R.string.badge_on : R.string.badge_off));
         tv.setTextColor(Color.WHITE);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(granted ? Color.rgb(22, 163, 74) : Color.rgb(220, 38, 38));
@@ -347,7 +358,7 @@ public class SettingsActivity extends Activity {
         row.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
 
         TextView badge = new TextView(this);
-        badge.setText("OFF");
+        badge.setText(getString(R.string.badge_off));
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setGravity(Gravity.CENTER);

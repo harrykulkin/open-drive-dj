@@ -32,7 +32,7 @@ public final class DjIntentParser {
     }
 
     private static final Pattern PAUSE_RE = Pattern.compile(
-            "(?i)^(?:pause|stop music|노래\\s*멈춰|음악\\s*멈춰|노래\\s*꺼|음악\\s*꺼|일시정지|멈춰)$");
+            "(?i)^(?:pause|stop music|노래\\s*멈춰|음악\\s*멈춰|노래\\s*꺼|음악\\s*꺼|일시\\s*정지|정지|멈춰\\s*줘|멈춰)$");
     private static final Pattern RESUME_RE = Pattern.compile(
             "(?i)^(?:resume|continue|계속\\s*틀어|다시\\s*틀어|이어서\\s*재생|재생)$");
     private static final Pattern NEXT_RE = Pattern.compile(

@@ -28,6 +28,7 @@ public final class SecureSettingsStore {
     private static final String KEY_TTS_PITCH = "tts_pitch";
     private static final String KEY_TTS_BYOK_ENDPOINT = "tts_byok_endpoint";
     private static final String KEY_TTS_BYOK_API = "enc_tts_byok_api_key";
+    private static final String KEY_SPEECH_LANG_TAG = "speech_language_tag";
 
     public static final int DEFAULT_MINIBAR_OFFSET_Y_DP = 152;
 
@@ -212,5 +213,14 @@ public final class SecureSettingsStore {
     public static void setTtsByokApiKey(Context ctx, String key) {
         String enc = (key == null || key.trim().isEmpty()) ? "" : KeyStoreCipher.encrypt(key.trim());
         prefs(ctx).edit().putString(KEY_TTS_BYOK_API, enc).apply();
+    }
+
+    /** Optional BCP-47 speech recognition language override (empty = follow device locale). */
+    public static String getSpeechLanguageTag(Context ctx) {
+        return prefs(ctx).getString(KEY_SPEECH_LANG_TAG, "");
+    }
+
+    public static void setSpeechLanguageTag(Context ctx, String tag) {
+        prefs(ctx).edit().putString(KEY_SPEECH_LANG_TAG, tag == null ? "" : tag.trim()).apply();
     }
 }

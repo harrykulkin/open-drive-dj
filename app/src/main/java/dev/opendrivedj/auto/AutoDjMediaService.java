@@ -218,7 +218,7 @@ public class AutoDjMediaService extends MediaBrowserService {
         });
         session.setActive(true);
         setSessionToken(session.getSessionToken());
-        updateMetadata("OpenDriveDJ", "Ready for voice command", PlaybackState.STATE_PAUSED);
+        updateMetadata("OpenDriveDJ", getString(R.string.aa_ready_subtitle), PlaybackState.STATE_PAUSED);
 
         if (SecureSettingsStore.isAaLyricMirrorEnabled(this)) {
             LyricsTracker.start(this, "", "");
@@ -271,15 +271,15 @@ public class AutoDjMediaService extends MediaBrowserService {
             items.add(new MediaBrowser.MediaItem(
                     new MediaDescription.Builder()
                             .setMediaId(ITEM_VOICE)
-                            .setTitle("Ask DJ")
-                            .setSubtitle("Play music by voice")
+                            .setTitle(getString(R.string.aa_item_voice_title))
+                            .setSubtitle(getString(R.string.aa_item_voice_subtitle))
                             .build(),
                     MediaBrowser.MediaItem.FLAG_PLAYABLE));
             items.add(new MediaBrowser.MediaItem(
                     new MediaDescription.Builder()
                             .setMediaId(ITEM_LYRICS)
-                            .setTitle("Lyrics Overlay")
-                            .setSubtitle("Show synced lyrics")
+                            .setTitle(getString(R.string.aa_item_lyrics_title))
+                            .setSubtitle(getString(R.string.aa_item_lyrics_subtitle))
                             .build(),
                     MediaBrowser.MediaItem.FLAG_PLAYABLE));
         }
@@ -295,7 +295,7 @@ public class AutoDjMediaService extends MediaBrowserService {
             return;
         }
         if (!hasRecordAudioPermission()) {
-            updateMetadata("OpenDriveDJ", "Microphone permission required", PlaybackState.STATE_PAUSED);
+            updateMetadata("OpenDriveDJ", getString(R.string.aa_mic_required), PlaybackState.STATE_PAUSED);
             return;
         }
         if (!buttonGuard.mayClaim(SystemClock.uptimeMillis(), false)) {
@@ -307,7 +307,7 @@ public class AutoDjMediaService extends MediaBrowserService {
         if (audioManager != null) {
             audioManager.requestAudioFocus(focusListening);
         }
-        updateMetadata("OpenDriveDJ", "Listening...", PlaybackState.STATE_PLAYING);
+        updateMetadata("OpenDriveDJ", getString(R.string.aa_listening), PlaybackState.STATE_PLAYING);
         voiceInput.startListening(new VoiceInputController.Callback() {
             @Override
             public void onFinalText(String text) {
@@ -321,7 +321,7 @@ public class AutoDjMediaService extends MediaBrowserService {
                     return;
                 }
                 voiceState = VoiceState.THINKING;
-                updateMetadata("OpenDriveDJ", "Thinking...", PlaybackState.STATE_PLAYING);
+                updateMetadata("OpenDriveDJ", getString(R.string.aa_thinking), PlaybackState.STATE_PLAYING);
                 worker.execute(() -> {
                     DjOrchestrator.Outcome outcome = DjOrchestrator.handleUtterance(AutoDjMediaService.this, text);
                     main.post(() -> {
@@ -368,7 +368,7 @@ public class AutoDjMediaService extends MediaBrowserService {
             audioManager.abandonAudioFocusRequest(focusListening);
             audioManager.abandonAudioFocusRequest(focusSpeaking);
         }
-        updateMetadata("OpenDriveDJ", "Ready for voice command", PlaybackState.STATE_PAUSED);
+        updateMetadata("OpenDriveDJ", getString(R.string.aa_ready_subtitle), PlaybackState.STATE_PAUSED);
     }
 
     private void updateMetadata(String title, String subtitle, int state) {
@@ -390,7 +390,7 @@ public class AutoDjMediaService extends MediaBrowserService {
     }
 
     private void startForegroundSafe(boolean includeMicrophone) {
-        String contentText = includeMicrophone ? "Listening for voice command" : "Voice DJ ready";
+        String contentText = getString(includeMicrophone ? R.string.notif_text_listening : R.string.notif_text_ready);
         Notification n = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("OpenDriveDJ")
                 .setContentText(contentText)

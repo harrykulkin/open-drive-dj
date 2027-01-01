@@ -12,9 +12,12 @@ import java.util.UUID;
 
 /**
  * Android TextToSpeech wrapper preferring high-quality Neural/Network voices for the active locale,
- * configurable speech rate & pitch, plus an optional BYOK TTS extension slot.
+ * configurable speech rate & pitch, Google TTS fallback when the default engine rejects the locale
+ * (e.g. SamsungTTS missing Korean data), plus an optional BYOK TTS extension slot.
  */
 public final class TtsSpeaker {
+    public static final String GOOGLE_TTS_ENGINE = "com.google.android.tts";
+
     public interface OnDoneListener {
         void onDone(String utteranceId);
     }
@@ -24,8 +27,11 @@ public final class TtsSpeaker {
         boolean speakAsync(String text, OnDoneListener onDone);
     }
 
+    private Context appCtx;
+    private AudioAttributes audioAttrs;
     private TextToSpeech tts;
     private volatile boolean ready;
+    private volatile boolean triedGoogleFallback;
     private volatile OnDoneListener listener;
     private volatile float speechRate = 1.0f;
     private volatile float pitch = 1.0f;
@@ -33,35 +39,117 @@ public final class TtsSpeaker {
 
     public void init(Context ctx, AudioAttributes attrs) {
         if (tts != null) return;
-        tts = new TextToSpeech(ctx.getApplicationContext(), status -> {
-            if (status == TextToSpeech.SUCCESS && tts != null) {
-                tts.setAudioAttributes(attrs);
-                Locale loc = Locale.getDefault();
-                tts.setLanguage(loc);
-                selectBestVoice(tts, loc);
-                tts.setSpeechRate(speechRate);
-                tts.setPitch(pitch);
-                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override
-                    public void onStart(String utteranceId) {
-                        // no-op
-                    }
+        this.appCtx = ctx.getApplicationContext();
+        this.audioAttrs = attrs;
+        this.triedGoogleFallback = false;
+        createEngine(null);
+    }
 
-                    @Override
-                    public void onDone(String utteranceId) {
-                        OnDoneListener l = listener;
-                        if (l != null) l.onDone(utteranceId);
-                    }
-
-                    @Override
-                    public void onError(String utteranceId) {
-                        OnDoneListener l = listener;
-                        if (l != null) l.onDone(utteranceId);
-                    }
-                });
-                ready = true;
+    private void createEngine(String enginePackage) {
+        if (appCtx == null) return;
+        final boolean isFallback = GOOGLE_TTS_ENGINE.equals(enginePackage);
+        TextToSpeech.OnInitListener initListener = status -> {
+            if (tts == null) return;
+            Locale loc = resolveTtsLocale(Locale.getDefault());
+            if (status != TextToSpeech.SUCCESS) {
+                if (!isFallback && !triedGoogleFallback) {
+                    switchToGoogleFallback();
+                }
+                return;
             }
-        });
+            int langResult = applyLanguage(tts, loc);
+            if (isLanguageUnavailable(langResult)) {
+                String currentEngine = safeDefaultEngine(tts);
+                if (!isFallback && !triedGoogleFallback && !GOOGLE_TTS_ENGINE.equals(currentEngine)) {
+                    switchToGoogleFallback();
+                    return;
+                }
+            }
+            if (audioAttrs != null) {
+                tts.setAudioAttributes(audioAttrs);
+            }
+            selectBestVoice(tts, loc);
+            tts.setSpeechRate(speechRate);
+            tts.setPitch(pitch);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {
+                    // no-op
+                }
+
+                @Override
+                public void onDone(String utteranceId) {
+                    OnDoneListener l = listener;
+                    if (l != null) l.onDone(utteranceId);
+                }
+
+                @Override
+                public void onError(String utteranceId) {
+                    OnDoneListener l = listener;
+                    if (l != null) l.onDone(utteranceId);
+                }
+            });
+            ready = true;
+        };
+        if (enginePackage == null || enginePackage.isEmpty()) {
+            tts = new TextToSpeech(appCtx, initListener);
+        } else {
+            tts = new TextToSpeech(appCtx, initListener, enginePackage);
+        }
+    }
+
+    private void switchToGoogleFallback() {
+        triedGoogleFallback = true;
+        ready = false;
+        TextToSpeech old = tts;
+        tts = null;
+        if (old != null) {
+            try {
+                old.stop();
+                old.shutdown();
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
+        }
+        try {
+            createEngine(GOOGLE_TTS_ENGINE);
+        } catch (RuntimeException ignored) {
+            ready = false;
+        }
+    }
+
+    private static int applyLanguage(TextToSpeech engine, Locale target) {
+        int res = engine.setLanguage(target);
+        if (isLanguageUnavailable(res) && "ko".equalsIgnoreCase(target.getLanguage())) {
+            res = engine.setLanguage(Locale.KOREAN);
+        }
+        return res;
+    }
+
+    private static String safeDefaultEngine(TextToSpeech engine) {
+        try {
+            return engine.getDefaultEngine();
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    /**
+     * Resolves the preferred TTS locale for the active device locale.
+     * Ensures Korean locales always select {@link Locale#KOREA} (falling back to {@link Locale#KOREAN}).
+     */
+    public static Locale resolveTtsLocale(Locale deviceLocale) {
+        Locale loc = deviceLocale == null ? Locale.US : deviceLocale;
+        if ("ko".equalsIgnoreCase(loc.getLanguage())) {
+            return Locale.KOREA;
+        }
+        return loc;
+    }
+
+    /** Returns true when TextToSpeech#setLanguage reports missing or unsupported language data. */
+    public static boolean isLanguageUnavailable(int setLanguageResult) {
+        return setLanguageResult == TextToSpeech.LANG_MISSING_DATA
+                || setLanguageResult == TextToSpeech.LANG_NOT_SUPPORTED;
     }
 
     private static void selectBestVoice(TextToSpeech engine, Locale locale) {

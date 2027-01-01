@@ -25,6 +25,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import dev.opendrivedj.R;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
 import dev.opendrivedj.playback.ActiveTrackContext;
 import dev.opendrivedj.playback.MediaSessionInspector;
@@ -87,7 +88,7 @@ public class DjRemoteActivity extends Activity {
         public void onPlaybackConfirmed(ActiveTrackContext track) {
             mainHandler.post(() -> {
                 if (isDestroyed() || isFinishing()) return;
-                setFeedback("Confirmed: " + DjRemoteActionPlanner.formatTrackStatusLine(track),
+                setFeedback(getString(R.string.fb_confirmed_fmt, formatTrackStatus(track)),
                         Color.rgb(74, 222, 128));
                 refreshNowPlaying();
             });
@@ -126,15 +127,15 @@ public class DjRemoteActivity extends Activity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView title = label("OpenDriveDJ Remote", 22, Color.WHITE);
+        TextView title = label(getString(R.string.remote_title), 22, Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button settingsBtn = smallButton("Settings", Color.rgb(30, 41, 59), v -> openSettings());
+        Button settingsBtn = smallButton(getString(R.string.btn_settings), Color.rgb(30, 41, 59), v -> openSettings());
         header.addView(settingsBtn);
         root.addView(header);
 
-        root.addView(label("Pick a song or send a command without extra ports or servers.",
+        root.addView(label(getString(R.string.remote_subtitle),
                 12, Color.rgb(148, 163, 184)));
 
         // Current track 1-line status card
@@ -143,7 +144,7 @@ public class DjRemoteActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         statusCardLp.topMargin = (int) (14 * dp);
 
-        trackStatusView = label("No active track", 14, Color.rgb(241, 245, 249));
+        trackStatusView = label(getString(R.string.status_no_active_track), 14, Color.rgb(241, 245, 249));
         trackStatusView.setSingleLine(true);
         trackStatusView.setEllipsize(TextUtils.TruncateAt.END);
         trackStatusView.setTypeface(Typeface.DEFAULT_BOLD);
@@ -151,13 +152,13 @@ public class DjRemoteActivity extends Activity {
         root.addView(statusCard, statusCardLp);
 
         // Text DJ input + Pick button
-        root.addView(section("DJ Pick / Command"));
+        root.addView(section(getString(R.string.section_dj_pick)));
         LinearLayout inputRow = new LinearLayout(this);
         inputRow.setOrientation(LinearLayout.HORIZONTAL);
         inputRow.setGravity(Gravity.CENTER_VERTICAL);
 
         queryInput = new EditText(this);
-        queryInput.setHint("Song, artist, or command (e.g. next)");
+        queryInput.setHint(getString(R.string.hint_dj_input));
         queryInput.setHintTextColor(Color.rgb(100, 116, 139));
         queryInput.setTextColor(Color.rgb(241, 245, 249));
         queryInput.setSingleLine(true);
@@ -185,7 +186,7 @@ public class DjRemoteActivity extends Activity {
         inputLp.rightMargin = (int) (8 * dp);
         inputRow.addView(queryInput, inputLp);
 
-        pickBtn = smallButton("Pick", Color.rgb(14, 116, 144), v -> onPickSubmitted());
+        pickBtn = smallButton(getString(R.string.btn_pick), Color.rgb(14, 116, 144), v -> onPickSubmitted());
         inputRow.addView(pickBtn);
         root.addView(inputRow);
 
@@ -194,24 +195,24 @@ public class DjRemoteActivity extends Activity {
         root.addView(feedbackView);
 
         // Playback remote controls (4 buttons)
-        root.addView(section("Playback Controls"));
+        root.addView(section(getString(R.string.section_playback_controls)));
         LinearLayout controlsRow1 = new LinearLayout(this);
         controlsRow1.setOrientation(LinearLayout.HORIZONTAL);
 
-        Button prevBtn = controlButton("Prev", v -> {
+        Button prevBtn = controlButton(getString(R.string.btn_prev), v -> {
             boolean ok = PlaybackRouter.skipOrQueueFallback(this, false, playbackCallback);
-            setFeedback(ok ? "Skipped to previous track" : "No previous track available",
+            setFeedback(getString(ok ? R.string.fb_skipped_prev : R.string.fb_no_prev),
                     ok ? Color.rgb(148, 163, 184) : Color.rgb(251, 191, 36));
             scheduleQuickRefresh();
         });
-        playPauseBtn = controlButton("Play", v -> {
+        playPauseBtn = controlButton(getString(R.string.btn_play), v -> {
             PlaybackRouter.togglePlayPause(this);
-            setFeedback("Toggled play/pause", Color.rgb(148, 163, 184));
+            setFeedback(getString(R.string.fb_toggled_play_pause), Color.rgb(148, 163, 184));
             scheduleQuickRefresh();
         });
-        Button nextBtn = controlButton("Next", v -> {
+        Button nextBtn = controlButton(getString(R.string.btn_next), v -> {
             boolean ok = PlaybackRouter.skipOrQueueFallback(this, true, playbackCallback);
-            setFeedback(ok ? "Skipped to next track" : "Queue empty — pick a song above",
+            setFeedback(getString(ok ? R.string.fb_skipped_next : R.string.fb_queue_empty_pick),
                     ok ? Color.rgb(148, 163, 184) : Color.rgb(251, 191, 36));
             scheduleQuickRefresh();
         });
@@ -230,14 +231,14 @@ public class DjRemoteActivity extends Activity {
         controlsRow1.addView(nextBtn, ctrlLp3);
         root.addView(controlsRow1);
 
-        lyricsBtn = controlButton("Lyrics: OFF", v -> toggleLyricsOverlay());
+        lyricsBtn = controlButton(getString(R.string.btn_lyrics_off), v -> toggleLyricsOverlay());
         LinearLayout.LayoutParams lyricsLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lyricsLp.topMargin = (int) (8 * dp);
         root.addView(lyricsBtn, lyricsLp);
 
         // Candidate list section
-        candidatesHeader = section("Candidates");
+        candidatesHeader = section(getString(R.string.section_candidates));
         candidatesHeader.setVisibility(View.GONE);
         root.addView(candidatesHeader);
 
@@ -296,27 +297,27 @@ public class DjRemoteActivity extends Activity {
 
         switch (action.type) {
             case EMPTY:
-                setFeedback("Enter a song, artist, or command.", Color.rgb(251, 191, 36));
+                setFeedback(getString(R.string.fb_enter_query), Color.rgb(251, 191, 36));
                 break;
             case PAUSE:
                 PlaybackRouter.setPlaying(this, false);
-                setFeedback("Paused playback", Color.rgb(148, 163, 184));
+                setFeedback(getString(R.string.fb_paused), Color.rgb(148, 163, 184));
                 scheduleQuickRefresh();
                 break;
             case RESUME:
                 PlaybackRouter.setPlaying(this, true);
-                setFeedback("Resumed playback", Color.rgb(148, 163, 184));
+                setFeedback(getString(R.string.fb_resumed), Color.rgb(148, 163, 184));
                 scheduleQuickRefresh();
                 break;
             case NEXT: {
                 boolean ok = PlaybackRouter.skipOrQueueFallback(this, true, playbackCallback);
-                setFeedback(ok ? "Skipped to next track" : "Queue empty", Color.rgb(148, 163, 184));
+                setFeedback(getString(ok ? R.string.fb_skipped_next : R.string.fb_queue_empty), Color.rgb(148, 163, 184));
                 scheduleQuickRefresh();
                 break;
             }
             case PREV: {
                 boolean ok = PlaybackRouter.skipOrQueueFallback(this, false, playbackCallback);
-                setFeedback(ok ? "Skipped to previous track" : "No previous track", Color.rgb(148, 163, 184));
+                setFeedback(getString(ok ? R.string.fb_skipped_prev : R.string.fb_no_prev), Color.rgb(148, 163, 184));
                 scheduleQuickRefresh();
                 break;
             }
@@ -329,21 +330,20 @@ public class DjRemoteActivity extends Activity {
                 break;
             case KARAOKE_CLOSE:
                 LyricsOverlayManager.hide(this);
-                setFeedback("Lyrics overlay hidden", Color.rgb(148, 163, 184));
+                setFeedback(getString(R.string.fb_lyrics_hidden), Color.rgb(148, 163, 184));
                 refreshLyricsButton();
                 break;
             case STOP_VOICE:
-                setFeedback("Ready.", Color.rgb(148, 163, 184));
+                setFeedback(getString(R.string.fb_ready), Color.rgb(148, 163, 184));
                 break;
             case ZERO_KEY_SEARCH: {
                 clearCandidates();
                 boolean launched = PlaybackRouter.playSearchIntent(this, action.query);
                 if (launched) {
-                    setFeedback("Zero-key mode: opened search for \"" + action.query
-                            + "\". Add a YouTube API key in Settings for candidate lists.",
+                    setFeedback(getString(R.string.fb_zero_key_opened_fmt, action.query),
                             Color.rgb(124, 231, 255));
                 } else {
-                    setFeedback("Could not launch player search intent.", Color.rgb(248, 113, 113));
+                    setFeedback(getString(R.string.fb_launch_search_failed), Color.rgb(248, 113, 113));
                 }
                 break;
             }
@@ -356,7 +356,7 @@ public class DjRemoteActivity extends Activity {
     private void searchYouTubeCandidates(String apiKey, String query) {
         int seq = searchSeq.incrementAndGet();
         pickBtn.setEnabled(false);
-        setFeedback("Searching YouTube for \"" + query + "\"...", Color.rgb(124, 231, 255));
+        setFeedback(getString(R.string.fb_searching_fmt, query), Color.rgb(124, 231, 255));
 
         searchExecutor.execute(() -> {
             List<YouTubeApiClient.SearchResult> rawResults = YouTubeApiClient.searchMusicVideos(
@@ -375,12 +375,12 @@ public class DjRemoteActivity extends Activity {
                 pickBtn.setEnabled(true);
                 if (filtered.isEmpty()) {
                     clearCandidates();
-                    setFeedback("No playable candidates found. Check query or API quota.",
+                    setFeedback(getString(R.string.fb_no_candidates),
                             Color.rgb(251, 191, 36));
                     return;
                 }
                 renderCandidates(filtered);
-                setFeedback("Select a track below (" + filtered.size() + " candidates).",
+                setFeedback(getString(R.string.fb_select_candidate_fmt, filtered.size()),
                         Color.rgb(74, 222, 128));
             });
         });
@@ -437,14 +437,14 @@ public class DjRemoteActivity extends Activity {
         DjQueue.shared().replaceWithFiltered(remaining);
 
         PlaybackRouter.playUrl(this, selected.watchUrl, selected.title, playbackCallback);
-        setFeedback("Launching: " + selected.title, Color.rgb(124, 231, 255));
+        setFeedback(getString(R.string.fb_launching_fmt, selected.title), Color.rgb(124, 231, 255));
         scheduleQuickRefresh();
     }
 
     private void toggleLyricsOverlay() {
         if (LyricsOverlayManager.isShowing()) {
             LyricsOverlayManager.hide(this);
-            setFeedback("Lyrics overlay hidden", Color.rgb(148, 163, 184));
+            setFeedback(getString(R.string.fb_lyrics_hidden), Color.rgb(148, 163, 184));
         } else {
             showLyricsForCurrentTrack();
         }
@@ -459,7 +459,7 @@ public class DjRemoteActivity extends Activity {
                 ? cur.videoId
                 : PlaybackRouter.getLastLaunchedVideoId();
         LyricsOverlayManager.show(this, title, artist, videoId);
-        setFeedback("Lyrics overlay requested", Color.rgb(124, 231, 255));
+        setFeedback(getString(R.string.fb_lyrics_requested), Color.rgb(124, 231, 255));
         refreshLyricsButton();
     }
 
@@ -468,16 +468,27 @@ public class DjRemoteActivity extends Activity {
         return MediaSessionInspector.inspect(this, target);
     }
 
+    private String formatTrackStatus(ActiveTrackContext track) {
+        if (track == null || !track.hasTitle()) {
+            return getString(R.string.status_no_active_track);
+        }
+        String label = track.toSpokenLabel();
+        if (label.isEmpty()) {
+            label = track.title;
+        }
+        return getString(track.playing ? R.string.status_playing_fmt : R.string.status_paused_fmt, label);
+    }
+
     private void refreshNowPlaying() {
         ActiveTrackContext cur = inspectActiveTrack();
-        trackStatusView.setText(DjRemoteActionPlanner.formatTrackStatusLine(cur));
-        playPauseBtn.setText(DjRemoteActionPlanner.formatPlayPauseLabel(cur));
+        trackStatusView.setText(formatTrackStatus(cur));
+        playPauseBtn.setText(getString((cur != null && cur.playing) ? R.string.btn_pause : R.string.btn_play));
         refreshLyricsButton();
     }
 
     private void refreshLyricsButton() {
         boolean showing = LyricsOverlayManager.isShowing();
-        lyricsBtn.setText(DjRemoteActionPlanner.formatLyricsToggleLabel(showing));
+        lyricsBtn.setText(getString(showing ? R.string.btn_lyrics_on : R.string.btn_lyrics_off));
         lyricsBtn.setBackgroundTintList(ColorStateList.valueOf(
                 showing ? Color.rgb(14, 116, 144) : Color.rgb(30, 41, 59)));
     }
