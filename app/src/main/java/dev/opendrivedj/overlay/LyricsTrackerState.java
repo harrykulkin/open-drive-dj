@@ -23,6 +23,7 @@ public final class LyricsTrackerState {
     private String enrichedVideoId = "";
     private String commentFetchedVideoId = "";
     private String lastRawTitle = "";
+    private String pendingPreviousTitle = "";
     private long enrichWaitStartedMs = 0L;
 
     public int getFetchGen() {
@@ -62,10 +63,25 @@ public final class LyricsTrackerState {
      * Returns true if the videoId changed and metadata/track state was reset.
      */
     public boolean setActiveVideoId(String videoId) {
+        return setActiveVideoId(videoId, "");
+    }
+
+    /**
+     * Updates active videoId while recording {@code previousTitle} as a transition guard.
+     * While the player still reports {@code previousTitle} (e.g. Brave taking 1-3s to switch),
+     * {@link #observeRawTitle(String, String)} ignores the lingering title instead of polluting
+     * {@code lastRawTitle} and self-invalidating the newly launched {@code videoId}.
+     */
+    public boolean setActiveVideoId(String videoId, String previousTitle) {
         String vid = videoId == null ? "" : videoId.trim();
+        String prev = previousTitle == null ? "" : previousTitle.trim();
         if (vid.equals(activeVideoId)) {
             if (!vid.isEmpty()) {
                 invalidatedVideoId = "";
+                if (!prev.isEmpty()) {
+                    pendingPreviousTitle = prev;
+                    lastRawTitle = "";
+                }
             }
             return false;
         }
@@ -75,6 +91,7 @@ public final class LyricsTrackerState {
         commentFetchedVideoId = "";
         activeTrackKey = "";
         lastRawTitle = "";
+        pendingPreviousTitle = prev;
         enrichWaitStartedMs = 0L;
         invalidateInFlightFetch();
         return true;
@@ -134,6 +151,7 @@ public final class LyricsTrackerState {
         enrichedVideoId = "";
         commentFetchedVideoId = "";
         lastRawTitle = "";
+        pendingPreviousTitle = "";
         enrichWaitStartedMs = 0L;
         invalidateInFlightFetch();
     }
@@ -149,6 +167,14 @@ public final class LyricsTrackerState {
             return false;
         }
         String vid = currentVideoId == null ? "" : currentVideoId.trim();
+        if (!pendingPreviousTitle.isEmpty()) {
+            if (!isAbruptTitleChange(pendingPreviousTitle, cleanNew)) {
+                // Previous track title is still lingering during player transition;
+                // avoid polluting lastRawTitle so the upcoming new title does not self-invalidate vid.
+                return false;
+            }
+            pendingPreviousTitle = "";
+        }
         boolean invalidated = false;
         if (!vid.isEmpty() && !lastRawTitle.isEmpty() && isAbruptTitleChange(lastRawTitle, cleanNew)) {
             invalidatedVideoId = vid;

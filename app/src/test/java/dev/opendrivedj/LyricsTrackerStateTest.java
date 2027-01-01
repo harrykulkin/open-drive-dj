@@ -13,6 +13,7 @@ public final class LyricsTrackerStateTest {
         refreshUnlocksInFlightFetch();
         setActiveVideoIdBumpsGenAndResetsMeta();
         abruptTitleChangeInvalidatesVideoId();
+        playUrlTransitionGracePreventsSelfInvalidation();
         minorTitleSuffixChangeKeepsVideoId();
         compilationEnricherWaitsUpTo1500ms();
         compilationEnricherStopsWaitingWhenEnrichedOrChaptersPresent();
@@ -36,6 +37,11 @@ public final class LyricsTrackerStateTest {
     @Test
     public void testAbruptTitleChangeInvalidatesVideoId() {
         abruptTitleChangeInvalidatesVideoId();
+    }
+
+    @Test
+    public void testPlayUrlTransitionGracePreventsSelfInvalidation() {
+        playUrlTransitionGracePreventsSelfInvalidation();
     }
 
     @Test
@@ -112,6 +118,45 @@ public final class LyricsTrackerStateTest {
         assertEquals("", s.getEnrichedVideoId(), "enrichedVideoId cleared");
         assertTrue(s.isInvalidatedVideoId("vid00000001"), "invalidated id remembered");
         assertFalse(s.isInvalidatedVideoId("vid00000002"), "new id not invalidated");
+    }
+
+    public static void playUrlTransitionGracePreventsSelfInvalidation() {
+        LyricsTrackerState s = new LyricsTrackerState();
+        s.setActiveVideoId("vid00000001");
+        assertFalse(s.observeRawTitle("IU - Through the Night", "vid00000001"),
+                "initial Song A");
+
+        // playUrl switches to vidB while MediaSession still reports Song A
+        assertTrue(s.setActiveVideoId("vid00000002", "IU - Through the Night"),
+                "switches to vidB with previousTitle guard");
+        assertFalse(s.observeRawTitle("IU - Through the Night", "vid00000002"),
+                "lingering Song A ignored during transition");
+        assertEquals("", s.getLastRawTitle(), "lastRawTitle not polluted by lingering Song A");
+        assertFalse(s.observeRawTitle("IU - Through the Night - YouTube", "vid00000002"),
+                "lingering Song A with suffix also ignored");
+
+        // Player finishes switching to Song B: must NOT self-invalidate vidB
+        assertFalse(s.observeRawTitle("Metallica - Master of Puppets", "vid00000002"),
+                "arrival of Song B does not invalidate vidB");
+        assertEquals("vid00000002", s.getActiveVideoId(), "vidB remains active");
+        assertFalse(s.isInvalidatedVideoId("vid00000002"), "vidB not invalidated");
+        assertEquals("Metallica - Master of Puppets", s.getLastRawTitle(), "lastRawTitle updated to Song B");
+
+        // Subsequent manual switch to Song C inside player MUST invalidate vidB
+        assertTrue(s.observeRawTitle("NewJeans - Hype Boy", "vid00000002"),
+                "later abrupt change to Song C invalidates vidB");
+        assertTrue(s.isInvalidatedVideoId("vid00000002"), "vidB invalidated on manual skip");
+
+        // Same videoId re-launch with previousTitle still clears lastRawTitle and protects transition
+        s.setActiveVideoId("vid00000003");
+        assertFalse(s.setActiveVideoId("vid00000003", "NewJeans - Hype Boy"),
+                "same videoId returns false");
+        assertEquals("", s.getLastRawTitle(), "same videoId guard resets lastRawTitle");
+        assertFalse(s.observeRawTitle("NewJeans - Hype Boy", "vid00000003"),
+                "lingering title ignored on same videoId re-launch");
+        assertFalse(s.observeRawTitle("Daft Punk - Get Lucky", "vid00000003"),
+                "new title accepted without self-invalidation");
+        assertEquals("vid00000003", s.getActiveVideoId(), "vid00000003 stays active");
     }
 
     public static void minorTitleSuffixChangeKeepsVideoId() {

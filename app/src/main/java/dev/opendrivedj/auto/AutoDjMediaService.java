@@ -436,7 +436,9 @@ public class AutoDjMediaService extends MediaBrowserService {
             }
             carModeReceiverRegistered = false;
         }
-        LyricsTracker.stop();
+        if (!LyricsOverlayManager.isShowing()) {
+            LyricsTracker.stop();
+        }
         voiceInput.stop();
         tts.shutdown();
         worker.shutdownNow();

@@ -59,4 +59,5 @@ android {
 dependencies {
     // Zero external runtime dependencies — pure Android SDK + Java 17.
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

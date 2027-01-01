@@ -93,7 +93,7 @@ public final class CommentTracklistParser {
         }
     }
 
-    static List<String> extractCommentTextsFromJson(String jsonBody) {
+    public static List<String> extractCommentTextsFromJson(String jsonBody) {
         if (jsonBody == null || jsonBody.trim().isEmpty()) {
             return Collections.emptyList();
         }

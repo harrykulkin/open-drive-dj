@@ -13,6 +13,7 @@ public final class CommentTracklistParserTest {
     public static void runAll() {
         picksBestTracklistFromComments();
         ignoresSingleTimestampNoise();
+        extractsCommentTextsFromJson();
     }
 
     @Test
@@ -23,6 +24,11 @@ public final class CommentTracklistParserTest {
     @Test
     public void testIgnoresSingleTimestampNoise() {
         ignoresSingleTimestampNoise();
+    }
+
+    @Test
+    public void testExtractsCommentTextsFromJson() {
+        extractsCommentTextsFromJson();
     }
 
     public static void picksBestTracklistFromComments() {
@@ -36,5 +42,20 @@ public final class CommentTracklistParserTest {
     public static void ignoresSingleTimestampNoise() {
         assertTrue(CommentTracklistParser.parse("02:15 amazing vocals").isEmpty(), "single timestamp ignored");
         assertTrue(CommentTracklistParser.parse("").isEmpty(), "empty ignored");
+    }
+
+    public static void extractsCommentTextsFromJson() {
+        String json = "{"
+                + "\"items\":["
+                + "  {\"snippet\":{\"topLevelComment\":{\"snippet\":{\"textOriginal\":\"00:00 First\\n02:30 Second\"}}}},"
+                + "  {\"snippet\":{\"topLevelComment\":{\"snippet\":{\"textDisplay\":\"Fallback display text\"}}}},"
+                + "  {\"snippet\":{\"topLevelComment\":{\"snippet\":{}}}}"
+                + "]}";
+        List<String> extracted = CommentTracklistParser.extractCommentTextsFromJson(json);
+        assertEquals(2, extracted.size(), "extracts textOriginal and textDisplay fallback");
+        assertEquals("00:00 First\n02:30 Second", extracted.get(0), "first comment textOriginal");
+        assertEquals("Fallback display text", extracted.get(1), "second comment textDisplay");
+        assertTrue(CommentTracklistParser.extractCommentTextsFromJson("").isEmpty(), "empty json");
+        assertTrue(CommentTracklistParser.extractCommentTextsFromJson("{bad json").isEmpty(), "malformed json");
     }
 }

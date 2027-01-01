@@ -138,17 +138,18 @@ public final class PlaybackRouter {
             return;
         }
         String videoId = extractVideoId(url);
-        lastLaunchedVideoId = videoId;
-        lastLaunchedUrl = url;
-        lastLaunchedTitle = title == null ? "" : title;
-        if (!videoId.isEmpty()) {
-            LyricsTracker.setActiveVideoId(videoId);
-        }
-
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
         ActiveTrackContext before = MediaSessionInspector.inspect(app, target);
         String beforeTitle = before == null ? "" : before.title;
+
+        lastLaunchedVideoId = videoId;
+        lastLaunchedUrl = url;
+        lastLaunchedTitle = title == null ? "" : title;
+        if (!videoId.isEmpty()) {
+            LyricsTracker.setActiveVideoId(videoId, beforeTitle);
+        }
+
         int gen = ++generation;
 
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
@@ -200,12 +201,12 @@ public final class PlaybackRouter {
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
         MediaController c = MediaSessionInspector.pickController(app, target);
-        PlaybackState st = c == null ? null : c.getPlaybackState();
-        boolean isPlaying = st != null && st.getState() == PlaybackState.STATE_PLAYING;
-        long actions = st == null ? 0L : st.getActions();
+        ActiveTrackContext trackCtx = MediaSessionInspector.toContext(c);
+        boolean isPlaying = trackCtx != null && trackCtx.playing;
+        long actions = trackCtx == null ? 0L : trackCtx.actions;
         boolean hasSkipNext = (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0;
         boolean hasSkipPrev = (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0;
-        long posMs = st == null ? 0L : Math.max(0L, st.getPosition());
+        long posMs = trackCtx == null ? 0L : Math.max(0L, trackCtx.positionMs);
 
         PlaybackSkipPolicy.Action decision = PlaybackSkipPolicy.resolve(
                 isPlaying,

@@ -19,6 +19,7 @@ public final class OpenDriveDjTestRunner {
         suites.put("SttEndpointPolicyTest", SttEndpointPolicyTest::runAll);
         suites.put("CommentTracklistParserTest", CommentTracklistParserTest::runAll);
         suites.put("DjQueueTest", DjQueueTest::runAll);
+        suites.put("DjOrchestratorTest", DjOrchestratorTest::runAll);
         suites.put("DjLlmClientPlanTest", DjLlmClientPlanTest::runAll);
         suites.put("ZeroKeyAndTasteTest", ZeroKeyAndTasteTest::runAll);
         suites.put("LyricsTrackerStateTest", LyricsTrackerStateTest::runAll);

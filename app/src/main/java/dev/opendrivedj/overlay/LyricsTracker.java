@@ -127,8 +127,12 @@ public final class LyricsTracker {
     }
 
     public static void setActiveVideoId(String videoId) {
+        setActiveVideoId(videoId, "");
+    }
+
+    public static void setActiveVideoId(String videoId, String previousTitle) {
         MAIN.post(() -> {
-            if (STATE.setActiveVideoId(videoId)) {
+            if (STATE.setActiveVideoId(videoId, previousTitle)) {
                 activeMeta = null;
                 optionalCommentChapters = null;
                 activeTrack = null;
@@ -259,9 +263,10 @@ public final class LyricsTracker {
                 });
             }
 
-            // Opt-in comment tracklist fetch (1 quota unit, cached) for compilations without description chapters.
+            // Opt-in comment tracklist fetch (1 quota unit, cached) only after enrich completes with no description chapters.
             boolean hasMetaChapters = activeMeta != null && !activeMeta.chapters.isEmpty();
             if (isCompilation && !hasMetaChapters && !ytKey.isEmpty() && !vid.isEmpty()
+                    && vid.equals(STATE.getEnrichedVideoId())
                     && SecureSettingsStore.isCommentTracklistEnabled(appCtx)
                     && !vid.equals(STATE.getCommentFetchedVideoId()) && !fetchingComments) {
                 fetchingComments = true;

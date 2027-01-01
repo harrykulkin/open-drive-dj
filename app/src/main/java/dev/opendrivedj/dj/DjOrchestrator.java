@@ -65,6 +65,42 @@ public final class DjOrchestrator {
         }
         return new ArrayList<>(unique);
     }
+    /** Computes per-query maxResults to reduce quota/latency when issuing multiple queries. */
+    public static int perQueryMaxResults(int queryCount) {
+        return queryCount <= 1 ? YouTubeApiClient.DEFAULT_MAX_RESULTS : 4;
+    }
+
+    /**
+     * Interleaves search result batches round-robin (q0[0], q1[0], q2[0], q0[1], ...)
+     * while deduplicating by videoId.
+     */
+    public static List<YouTubeApiClient.SearchResult> interleaveResults(
+            List<List<YouTubeApiClient.SearchResult>> batches) {
+        List<YouTubeApiClient.SearchResult> out = new ArrayList<>();
+        if (batches == null || batches.isEmpty()) {
+            return out;
+        }
+        Set<String> seenVideoIds = new HashSet<>();
+        int maxLen = 0;
+        for (List<YouTubeApiClient.SearchResult> b : batches) {
+            if (b != null && b.size() > maxLen) {
+                maxLen = b.size();
+            }
+        }
+        for (int idx = 0; idx < maxLen; idx++) {
+            for (List<YouTubeApiClient.SearchResult> b : batches) {
+                if (b == null || idx >= b.size()) {
+                    continue;
+                }
+                YouTubeApiClient.SearchResult r = b.get(idx);
+                if (r != null && r.videoId != null && !r.videoId.isEmpty() && seenVideoIds.add(r.videoId)) {
+                    out.add(r);
+                }
+            }
+        }
+        return out;
+    }
+
     public static String resolveQueryWithTaste(String rawQuery, List<String> favorites) {
         String q = rawQuery == null ? "" : rawQuery.trim();
         if (isBoilerplateQuery(q) && favorites != null && !favorites.isEmpty()) {
@@ -139,8 +175,8 @@ public final class DjOrchestrator {
                 String primaryQuery = plannedQueries.isEmpty() ? query : plannedQueries.get(0);
                 String planHandle = (plan != null && !plan.artistHandle.isEmpty()) ? plan.artistHandle : "";
 
-                List<YouTubeApiClient.SearchResult> combinedResults = new ArrayList<>();
-                Set<String> seenVideoIds = new HashSet<>();
+                int perQueryLimit = perQueryMaxResults(plannedQueries.size());
+                List<List<YouTubeApiClient.SearchResult>> resultBatches = new ArrayList<>();
                 for (int i = 0; i < plannedQueries.size(); i++) {
                     String searchTerm = plannedQueries.get(i);
                     String handle = (i == 0) ? planHandle : "";
@@ -150,13 +186,10 @@ public final class DjOrchestrator {
                     }
                     String channelId = handle.isEmpty() ? null : YouTubeApiClient.resolveChannelId(ytKey, handle);
                     List<YouTubeApiClient.SearchResult> batch = YouTubeApiClient.searchMusicVideos(
-                            ytKey, searchTerm, channelId, YouTubeApiClient.DEFAULT_MAX_RESULTS);
-                    for (YouTubeApiClient.SearchResult r : batch) {
-                        if (r != null && r.videoId != null && seenVideoIds.add(r.videoId)) {
-                            combinedResults.add(r);
-                        }
-                    }
+                            ytKey, searchTerm, channelId, perQueryLimit);
+                    resultBatches.add(batch);
                 }
+                List<YouTubeApiClient.SearchResult> combinedResults = interleaveResults(resultBatches);
                 if (combinedResults.isEmpty()) {
                     return new Outcome("Could not find a matching track for " + query, true);
                 }
@@ -172,7 +205,6 @@ public final class DjOrchestrator {
                     DjQueue.shared().markPlayed(first);
                 }
                 LocalTasteStore.recordPlay(app, primaryQuery);
-                LyricsTracker.setActiveVideoId(first.videoId);
                 PlaybackRouter.playUrl(app, first.watchUrl, first.title, overlayCallback(app));
                 String reply = (plan != null && !plan.spokenIntro.isEmpty())
                         ? plan.spokenIntro
