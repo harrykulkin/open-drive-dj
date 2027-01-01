@@ -16,6 +16,8 @@ public final class LrclibLyricsTest {
         cacheRespectsHitAndMissTtl();
         detectsCompilationAndLoopWithModuloSync();
         combinesBadgesWithoutDuplicates();
+        stripsAwardAndEventNoise();
+        generatesTrailingTokenDropCandidatesAndGuardsDuration();
     }
 
     @Test
@@ -41,6 +43,61 @@ public final class LrclibLyricsTest {
     @Test
     public void testCombinesBadgesWithoutDuplicates() {
         combinesBadgesWithoutDuplicates();
+    }
+
+    @Test
+    public void testStripsAwardAndEventNoise() {
+        stripsAwardAndEventNoise();
+    }
+
+    @Test
+    public void testGeneratesTrailingTokenDropCandidatesAndGuardsDuration() {
+        generatesTrailingTokenDropCandidatesAndGuardsDuration();
+    }
+
+    public static void stripsAwardAndEventNoise() {
+        LrclibLyrics.Extracted e1 = LrclibLyrics.extractCandidates("아일릿 - It's Me 우수작품상", "YouTube");
+        assertEquals("It's Me", e1.titles.get(0), "award suffix stripped from title");
+        assertEquals("아일릿", e1.artists.get(0), "ko artist preserved");
+        double e1Score = LrclibLyrics.scoreCandidate("It's Me", "ILLIT (아일릿)", true, 138.0, e1, 138_000L);
+        assertTrue(e1Score >= 0.90, "e1 matches LRCLIB ILLIT (아일릿) record");
+
+        LrclibLyrics.Extracted e2 = LrclibLyrics.extractCandidates(
+                "아일릿 - It's Me 2026 시상식 축하무대", "YouTube");
+        assertEquals("It's Me", e2.titles.get(0), "year + ceremony + congratulatory stage stripped");
+
+        LrclibLyrics.Extracted e3 = LrclibLyrics.extractCandidates(
+                "아이유 - 밤편지 (최우수상 수상)", "IU Official");
+        assertEquals("밤편지", e3.titles.get(0), "bracketed award stripped");
+        assertFalse(e3.titles.contains("최우수상 수상"), "bracketed award not kept as alt");
+
+        LrclibLyrics.Extracted e4 = LrclibLyrics.extractCandidates(
+                "ILLIT - It's Me 대상 수상", "ILLIT");
+        assertEquals("It's Me", e4.titles.get(0), "trailing grand prize stripped");
+
+        LrclibLyrics.Extracted e5 = LrclibLyrics.extractCandidates(
+                "ILLIT - It's Me Special Stage", "ILLIT");
+        assertEquals("It's Me", e5.titles.get(0), "english special stage stripped");
+
+        LrclibLyrics.Extracted soloAward = LrclibLyrics.extractCandidates("가수 - 대상", "가수");
+        assertEquals("대상", soloAward.titles.get(0), "standalone award-word title preserved");
+    }
+
+    public static void generatesTrailingTokenDropCandidatesAndGuardsDuration() {
+        List<String> drops = LrclibLyrics.trailingTokenDropCandidates("It's Me 미지 행사 꼬리말", 3);
+        assertEquals(3, drops.size(), "3 trailing drop candidates");
+        assertEquals("It's Me 미지 행사", drops.get(0), "first drop");
+        assertEquals("It's Me 미지", drops.get(1), "second drop");
+        assertEquals("It's Me", drops.get(2), "third drop");
+
+        List<String> shortDrops = LrclibLyrics.trailingTokenDropCandidates("A B", 3);
+        assertTrue(shortDrops.isEmpty(), "1-char candidate rejected");
+
+        assertTrue(LrclibLyrics.isDurationCompatible(138_000L, 138.0, 25.0), "exact duration ok");
+        assertTrue(LrclibLyrics.isDurationCompatible(138_000L, 155.0, 25.0), "close duration ok");
+        assertFalse(LrclibLyrics.isDurationCompatible(138_000L, 278.0, 35.0), "far duration rejected");
+        assertTrue(LrclibLyrics.isDurationCompatible(0L, 278.0, 25.0), "unknown track duration allowed");
+        assertTrue(LrclibLyrics.isDurationCompatible(138_000L, 0.0, 25.0), "unknown candidate duration allowed");
     }
 
     public static void detectsCompilationAndLoopWithModuloSync() {

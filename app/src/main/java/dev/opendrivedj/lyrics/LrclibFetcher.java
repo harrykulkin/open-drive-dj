@@ -11,6 +11,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -90,7 +91,59 @@ public final class LrclibFetcher {
         }
 
         double minScore = ext.artists.isEmpty() ? 0.62 : 0.55;
+        long effDurationMs = loopMode ? 0L : durationMs;
         LrclibLyrics.Track result = (best != null && bestScore >= minScore) ? best : null;
+
+        // Progressive trailing-token drop fallback for unknown award/event/stage tails.
+        if (result == null && !primaryTitle.isEmpty()) {
+            List<String> dropCands = LrclibLyrics.trailingTokenDropCandidates(primaryTitle, 3);
+            for (String shortTitle : dropCands) {
+                LrclibLyrics.Extracted shortExt = new LrclibLyrics.Extracted(
+                        Collections.singletonList(shortTitle), ext.artists);
+                List<String> dropUrls = buildDropFallbackUrls(shortTitle, primaryArtist);
+                double dropBestScore = -1.0;
+                LrclibLyrics.Track dropBest = null;
+                Set<Long> dropSeen = new HashSet<>();
+                for (String url : dropUrls) {
+                    String body = httpGet(url);
+                    if (body == null || !body.startsWith("[")) continue;
+                    try {
+                        JSONArray arr = new JSONArray(body);
+                        for (int i = 0; i < Math.min(arr.length(), 15); i++) {
+                            JSONObject obj = arr.optJSONObject(i);
+                            if (obj == null) continue;
+                            long id = obj.optLong("id", -1L);
+                            if (id >= 0 && !dropSeen.add(id)) continue;
+                            double candDurSec = obj.optDouble("duration", 0.0);
+                            if (!LrclibLyrics.isDurationCompatible(effDurationMs, candDurSec, 25.0)) {
+                                continue;
+                            }
+                            LrclibLyrics.Track tr = parseRecord(obj, shortTitle, primaryArtist);
+                            if (tr == null) continue;
+                            double[] sc = LrclibLyrics.scoreCandidateDetailed(
+                                    tr.title, tr.artist, tr.synced, candDurSec, shortExt, effDurationMs);
+                            boolean ok = ext.artists.isEmpty()
+                                    ? (sc[1] >= 0.85 && sc[0] >= 0.78)
+                                    : (sc[1] >= 0.72 && sc[2] >= 0.45 && sc[0] >= 0.68);
+                            if (ok && sc[0] > dropBestScore) {
+                                dropBestScore = sc[0];
+                                dropBest = tr;
+                            }
+                        }
+                    } catch (Exception ignored) {
+                        // try next url
+                    }
+                    if (dropBest != null && dropBest.synced && dropBestScore >= 0.88) {
+                        break;
+                    }
+                }
+                if (dropBest != null) {
+                    result = dropBest;
+                    matchedOriginalFallback = false;
+                    break;
+                }
+            }
+        }
 
         // Remake / cover original-lyrics fallback: retry title-only when artist+title fails.
         if (result == null && !ext.artists.isEmpty() && !primaryTitle.isEmpty()) {
@@ -103,13 +156,20 @@ public final class LrclibFetcher {
                         JSONArray arr = new JSONArray(body);
                         double fbBestScore = -1.0;
                         LrclibLyrics.Track fbBest = null;
-                        for (int i = 0; i < Math.min(arr.length(), 10); i++) {
+                        for (int i = 0; i < Math.min(arr.length(), 15); i++) {
                             JSONObject obj = arr.optJSONObject(i);
                             if (obj == null) continue;
+                            double candDurSec = obj.optDouble("duration", 0.0);
                             LrclibLyrics.Track tr = parseRecord(obj, primaryTitle, primaryArtist);
                             if (tr == null) continue;
+                            double[] fullSc = LrclibLyrics.scoreCandidateDetailed(
+                                    tr.title, tr.artist, tr.synced, candDurSec, ext, effDurationMs);
+                            if (fullSc[2] < 0.30
+                                    && !LrclibLyrics.isDurationCompatible(effDurationMs, candDurSec, 35.0)) {
+                                continue;
+                            }
                             double[] sc = LrclibLyrics.scoreCandidateDetailed(
-                                    tr.title, tr.artist, tr.synced, obj.optDouble("duration", 0.0), titleOnly, 0L);
+                                    tr.title, tr.artist, tr.synced, candDurSec, titleOnly, effDurationMs);
                             if (sc[1] >= 0.72 && sc[0] > fbBestScore) {
                                 fbBestScore = sc[0];
                                 fbBest = tr;
@@ -149,6 +209,22 @@ public final class LrclibFetcher {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private static List<String> buildDropFallbackUrls(String shortTitle, String artist) {
+        List<String> urls = new ArrayList<>();
+        try {
+            if (artist != null && !artist.isEmpty()) {
+                urls.add(LrclibLyrics.API_SEARCH + "?track_name=" + URLEncoder.encode(shortTitle, "UTF-8")
+                        + "&artist_name=" + URLEncoder.encode(artist, "UTF-8"));
+                urls.add(LrclibLyrics.API_SEARCH + "?q=" + URLEncoder.encode(artist + " " + shortTitle, "UTF-8"));
+            } else {
+                urls.add(LrclibLyrics.API_SEARCH + "?q=" + URLEncoder.encode(shortTitle, "UTF-8"));
+            }
+        } catch (Exception ignored) {
+            // UTF-8 is always supported
+        }
+        return urls;
     }
 
     private static List<String> buildSearchUrls(LrclibLyrics.Extracted ext) {

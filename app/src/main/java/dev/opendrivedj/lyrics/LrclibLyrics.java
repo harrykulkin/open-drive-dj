@@ -57,7 +57,12 @@ public final class LrclibLyrics {
                     + "teaser|티저|full|풀버전|sub|eng|han|rom|color\\s*coded|killing\\s*voice|킬링보이스|"
                     + "스케치북|시즌즈|잇츠라이브|it'?s\\s*live|리무진서비스|비긴어게인|begin\\s*again|"
                     + "불후의\\s*명곡|복면가왕|딩고|dingo|원더케이|1thek|"
-                    + "mr|inst|노래방|1시간|반복|loop|feat\\.?|ft\\.?|prod\\.?|^\\d{4,8}$|^\\d{2,4}[.\\-/]\\d{1,2}[.\\-/]\\d{1,2}$)");
+                    + "mr|inst|노래방|1시간|반복|loop|feat\\.?|ft\\.?|prod\\.?|^\\d{4,8}$|^\\d{2,4}[.\\-/]\\d{1,2}[.\\-/]\\d{1,2}$|"
+                    + "최우수(?:작품)?상|우수(?:작품)?상|작품상|대상|본상|신인상|인기상|특별상|공로상|베스트상|"
+                    + "올해의\\s*(?:노래|가수|앨범|신인)(?:상)?|수상(?:작)?|시상식?|후보|노미네이트|"
+                    + "축하\\s*(?:무대|공연)|특별\\s*무대|스페셜\\s*무대|엔딩\\s*무대|오프닝\\s*무대|콜라보\\s*무대|연말\\s*무대|"
+                    + "가요대전|가요대축제|가요대제전|쇼케이스|팬미팅|팬콘서트|월드투어|더\\s*쇼|쇼\\s*챔피언|"
+                    + "비하인드|메이킹|하이라이트|리액션|awards?(?:\\s*show)?|grand\\s*prize|special\\s*stage|showcase|fan\\s*meeting|world\\s*tour)");
     private static final Pattern INLINE_NOISE = Pattern.compile(
             "(?i)(?:"
                     + "\\s*@\\s*[^|\\-/]+|"
@@ -69,10 +74,19 @@ public final class LrclibLyrics {
                     + "공식\\s*뮤비|뮤직비디오|뮤비|오피셜|가사|자막|번역|해석|발음|고음질|풀버전|원곡|음원|"
                     + "밴드\\s*라이브|라이브\\s*클립|라이브\\s*실황|라이브|실황|콘서트|공연|무대|직캠|앵콜|커버|어쿠스틱|노래방|"
                     + "킬링보이스|스케치북|더\\s*시즌즈|잇츠라이브|리무진서비스|비긴어게인|불후의\\s*명곡|복면가왕|"
-                    + "열린음악회|음악중심|인기가요|뮤직뱅크|엠카운트다운|딩고|원더케이|\\d+시간|반복|모음|영상)(?=$|\\s|[/|·,])|"
+                    + "열린음악회|음악중심|인기가요|뮤직뱅크|엠카운트다운|딩고|원더케이|\\d+시간|반복|모음|영상|"
+                    + "최우수(?:작품)?상|우수(?:작품)?상|작품상|본상|신인상|인기상|특별상|공로상|베스트상|"
+                    + "올해의\\s*(?:노래|가수|앨범|신인)(?:상)?|수상작|시상식|"
+                    + "축하\\s*(?:무대|공연)|특별\\s*무대|스페셜\\s*무대|엔딩\\s*무대|오프닝\\s*무대|콜라보\\s*무대|연말\\s*무대|"
+                    + "가요대전|가요대축제|가요대제전|쇼케이스|팬미팅|팬콘서트|월드투어|더쇼|쇼챔피언|"
+                    + "비하인드|메이킹|하이라이트|리액션|클립|"
+                    + "awards?(?:\\s*show)?|grand\\s*prize|special\\s*stage|showcase|fan\\s*meeting|world\\s*tour|"
+                    + "behind(?:\\s+the\\s+scenes)?|making(?:\\s+film)?|highlight|reaction)(?=$|\\s|[/|·,])|"
                     + "(?:^|\\s)(?:feat\\.?|ft\\.?|prod\\.?)\\s+.*$|"
                     + "(?:^|\\s)(?:19|20)\\d{2}(?:[.\\-/]?\\d{2}[.\\-/]?\\d{2})?(?=$|\\s)"
                     + ")");
+    private static final Pattern TRAILING_AWARD_NOISE = Pattern.compile(
+            "(?i)(?:\\s+(?:대상|수상|시상|후보|노미네이트|스페셜|레전드|winner|nominee|stage\\s*mix|full\\s*stage))+$");
     private static final String QUOTE_OPEN = "'\"‘“「『《";
     private static final String QUOTE_CLOSE = "'\"’”」』》";
     private static final Pattern BRACKET_PAIR = Pattern.compile("[\\[(【]([^\\])】]{1,80})[\\])】]");
@@ -271,7 +285,51 @@ public final class LrclibLyrics {
         t = OUTER_APOS.matcher(t).replaceAll(" ");
         t = DECOR.matcher(t).replaceAll(" ");
         t = t.replaceAll("\\s+", " ").trim();
+        t = trimEdges(t);
+        t = TRAILING_AWARD_NOISE.matcher(t).replaceAll("").trim();
         return trimEdges(t);
+    }
+
+    /**
+     * Generates progressively shortened trailing-token fallback titles (e.g. for unknown
+     * trailing award/event/stage text not matched by static noise patterns).
+     * Never returns titles shorter than 2 normalized alphanumeric/Hangul characters.
+     */
+    public static List<String> trailingTokenDropCandidates(String title, int maxDrops) {
+        List<String> out = new ArrayList<>();
+        if (title == null || title.trim().isEmpty() || maxDrops <= 0) {
+            return out;
+        }
+        String trimmed = title.trim();
+        String[] words = trimmed.split("\\s+");
+        if (words.length < 2) {
+            return out;
+        }
+        int drops = Math.min(maxDrops, words.length - 1);
+        for (int drop = 1; drop <= drops; drop++) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < words.length - drop; i++) {
+                if (i > 0) sb.append(' ');
+                sb.append(words[i]);
+            }
+            String cand = trimEdges(sb.toString());
+            if (!cand.isEmpty() && normKey(cand).length() >= 2 && !cand.equals(trimmed) && !out.contains(cand)) {
+                out.add(cand);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Safety check for duration proximity on loose fallbacks (trailing-token drop / title-only).
+     * When either duration is unknown (<= 0), returns true so callers fall back to text similarity.
+     */
+    public static boolean isDurationCompatible(long trackDurationMs, double candDurationSec, double maxDiffSec) {
+        if (trackDurationMs <= 0L || candDurationSec <= 0.0 || maxDiffSec <= 0.0) {
+            return true;
+        }
+        double diff = Math.abs(candDurationSec - (trackDurationMs / 1000.0));
+        return diff <= maxDiffSec;
     }
 
     private static String trimEdges(String s) {
