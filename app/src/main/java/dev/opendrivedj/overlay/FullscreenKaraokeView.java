@@ -21,6 +21,9 @@ import dev.opendrivedj.R;
  */
 public final class FullscreenKaraokeView extends LinearLayout {
     public interface Listener {
+        void onPrev();
+        void onPlayPause();
+        void onNext();
         void onOffsetDelta(long deltaMs);
         void onRefresh();
         void onSwitchToMini();
@@ -128,6 +131,48 @@ public final class FullscreenKaraokeView extends LinearLayout {
         LayoutParams stageLp = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
         stageLp.topMargin = (int) (10 * dp);
         addView(stage, stageLp);
+
+        LinearLayout transport = new LinearLayout(ctx);
+        transport.setOrientation(HORIZONTAL);
+        transport.setGravity(Gravity.CENTER);
+        transport.setPadding(0, (int) (10 * dp), 0, 0);
+
+        Button prevBtn = transportButton(ctx, "⏮", v -> listener.onPrev());
+        prevBtn.setContentDescription(ctx.getString(R.string.btn_prev));
+        Button playPauseBtn = transportButton(ctx, "⏯", v -> listener.onPlayPause());
+        playPauseBtn.setContentDescription(ctx.getString(R.string.btn_play));
+        Button nextBtn = transportButton(ctx, "⏭", v -> listener.onNext());
+        nextBtn.setContentDescription(ctx.getString(R.string.btn_next));
+
+        transport.addView(prevBtn);
+        transport.addView(playPauseBtn);
+        transport.addView(nextBtn);
+        addView(transport, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+    }
+
+    private static Button transportButton(Context ctx, String symbol, View.OnClickListener click) {
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        Button b = new Button(ctx);
+        b.setText(symbol);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        b.setAllCaps(false);
+        b.setMinHeight(0);
+        b.setMinimumHeight((int) (46 * dp));
+        b.setMinWidth(0);
+        b.setMinimumWidth((int) (72 * dp));
+        b.setPadding((int) (20 * dp), (int) (6 * dp), (int) (20 * dp), (int) (6 * dp));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(30, 41, 59));
+        bg.setCornerRadius(14 * dp);
+        bg.setStroke((int) Math.max(1, dp), Color.rgb(51, 65, 85));
+        b.setBackground(bg);
+        LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = (int) (10 * dp);
+        lp.rightMargin = (int) (10 * dp);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(click);
+        return b;
     }
 
     public void setHeader(String title, String status) {

@@ -218,6 +218,21 @@ public final class LyricsOverlayManager {
         } else {
             fullView = new FullscreenKaraokeView(app, new FullscreenKaraokeView.Listener() {
                 @Override
+                public void onPrev() {
+                    PlaybackRouter.skipOrQueueFallback(app, false, null);
+                }
+
+                @Override
+                public void onPlayPause() {
+                    PlaybackRouter.togglePlayPause(app);
+                }
+
+                @Override
+                public void onNext() {
+                    PlaybackRouter.skipOrQueueFallback(app, true, null);
+                }
+
+                @Override
                 public void onOffsetDelta(long deltaMs) {
                     LyricsTracker.addOffset(deltaMs);
                 }
