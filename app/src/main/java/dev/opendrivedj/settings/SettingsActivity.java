@@ -75,7 +75,7 @@ public class SettingsActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
+        root.setPadding(pad, pad, pad, pad + (int) (16 * dp));
         scroll.addView(root);
 
         root.addView(label("OpenDriveDJ Settings", 22, Color.WHITE));
@@ -182,11 +182,14 @@ public class SettingsActivity extends Activity {
         Spinner llmSpinner = darkSpinner(providerNames, selectedProvider);
         root.addView(llmSpinner);
 
+        root.addView(label("API key (optional)", 12, Color.rgb(203, 213, 225)));
         EditText llmKeyInput = secretInput("Optional LLM API key", SecureSettingsStore.getLlmApiKey(this));
-        EditText llmBaseInput = plainInput("Base URL (OpenAI-compatible)", SecureSettingsStore.getLlmBaseUrl(this));
-        EditText llmModelInput = plainInput("Model name", SecureSettingsStore.getLlmModel(this));
         root.addView(llmKeyInput);
+        root.addView(label("Base URL", 12, Color.rgb(203, 213, 225)));
+        EditText llmBaseInput = plainInput("Base URL (OpenAI-compatible)", SecureSettingsStore.getLlmBaseUrl(this));
         root.addView(llmBaseInput);
+        root.addView(label("Model", 12, Color.rgb(203, 213, 225)));
+        EditText llmModelInput = plainInput("Model name", SecureSettingsStore.getLlmModel(this));
         root.addView(llmModelInput);
 
         // Actions
@@ -208,10 +211,17 @@ public class SettingsActivity extends Activity {
             refreshCommentTracklistHint();
             Toast.makeText(this, "Saved (keys encrypted)", Toast.LENGTH_SHORT).show();
         });
-        root.addView(saveBtn);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        btnLp.topMargin = (int) (10 * dp);
+        root.addView(saveBtn, btnLp);
 
-        root.addView(button("Preview Lyrics Overlay", v ->
-                LyricsOverlayManager.show(this, "Through the Night", "IU")));
+        Button previewBtn = button("Preview Lyrics Overlay", v ->
+                LyricsOverlayManager.show(this, "Through the Night", "IU"));
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        previewLp.topMargin = (int) (8 * dp);
+        root.addView(previewBtn, previewLp);
 
         setContentView(scroll);
         if (Build.VERSION.SDK_INT >= 30) {
