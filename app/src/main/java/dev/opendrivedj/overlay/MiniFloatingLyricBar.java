@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -58,6 +59,7 @@ public final class MiniFloatingLyricBar extends LinearLayout {
         titleView.setTextColor(Color.rgb(203, 213, 225));
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
         topRow.addView(titleView, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
         badgeView = new TextView(ctx);
@@ -86,6 +88,7 @@ public final class MiniFloatingLyricBar extends LinearLayout {
         curLyricView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         curLyricView.setTypeface(Typeface.DEFAULT_BOLD);
         curLyricView.setSingleLine(true);
+        curLyricView.setEllipsize(TextUtils.TruncateAt.END);
         curLyricView.setText("♪");
         addView(curLyricView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -93,6 +96,7 @@ public final class MiniFloatingLyricBar extends LinearLayout {
         nextLyricView.setTextColor(Color.rgb(203, 213, 225));
         nextLyricView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         nextLyricView.setSingleLine(true);
+        nextLyricView.setEllipsize(TextUtils.TruncateAt.END);
         nextLyricView.setText("");
         addView(nextLyricView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 

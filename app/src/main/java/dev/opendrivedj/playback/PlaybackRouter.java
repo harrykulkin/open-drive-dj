@@ -13,6 +13,7 @@ import android.provider.MediaStore;
 
 import dev.opendrivedj.assist.BrowserUnmuteHook;
 import dev.opendrivedj.dj.DjQueue;
+import dev.opendrivedj.overlay.LyricsTracker;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
 import java.net.URLEncoder;
@@ -140,6 +141,9 @@ public final class PlaybackRouter {
         lastLaunchedVideoId = videoId;
         lastLaunchedUrl = url;
         lastLaunchedTitle = title == null ? "" : title;
+        if (!videoId.isEmpty()) {
+            LyricsTracker.setActiveVideoId(videoId);
+        }
 
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
@@ -185,53 +189,80 @@ public final class PlaybackRouter {
     }
 
     /**
-     * Attempts native MediaSession skip first; when unsupported (e.g. Brave browser),
-     * automatically falls back to {@link DjQueue} (next/previous) or {@link #relaunchLast}.
+     * Attempts native MediaSession skip first; when unsupported (e.g. Brave browser):
+     * - {@code forward=true}: falls back to {@link DjQueue#next()}; returns {@code false}
+     *   when the queue is exhausted so the caller can trigger voice DJ fallback
+     *   ({@link #relaunchLast} is reserved strictly for playback-failure recovery).
+     * - {@code forward=false}: prefers {@link DjQueue#previous()} at {@code <= 3s},
+     *   or seeks to {@code 0L} when {@code > 3s}.
      */
     public static boolean skipOrQueueFallback(Context ctx, boolean forward, Callback cb) {
-        if (skipIfPlaying(ctx, forward)) {
-            return true;
-        }
-        DjQueue.Item queued = forward ? DjQueue.shared().next() : DjQueue.shared().previous();
-        if (queued != null) {
-            playUrl(ctx, queued.watchUrl, queued.title, cb);
-            return true;
-        }
-        if (forward) {
-            return relaunchLast(ctx, cb);
-        }
-        return false;
-    }
-
-    public static boolean skipIfPlaying(Context ctx, boolean forward) {
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
         MediaController c = MediaSessionInspector.pickController(app, target);
-        if (c == null) {
-            return false;
-        }
-        PlaybackState st = c.getPlaybackState();
-        if (st == null || st.getState() != PlaybackState.STATE_PLAYING) {
-            return false;
-        }
-        long actions = st.getActions();
+        PlaybackState st = c == null ? null : c.getPlaybackState();
+        boolean isPlaying = st != null && st.getState() == PlaybackState.STATE_PLAYING;
+        long actions = st == null ? 0L : st.getActions();
+        boolean hasSkipNext = (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0;
+        boolean hasSkipPrev = (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0;
+        long posMs = st == null ? 0L : Math.max(0L, st.getPosition());
+
+        PlaybackSkipPolicy.Action decision = PlaybackSkipPolicy.resolve(
+                isPlaying,
+                hasSkipNext,
+                hasSkipPrev,
+                posMs,
+                forward,
+                DjQueue.shared().hasNext(),
+                DjQueue.shared().historySize() > 0);
+
         try {
-            if (forward && (actions & PlaybackState.ACTION_SKIP_TO_NEXT) != 0) {
-                c.getTransportControls().skipToNext();
-                return true;
-            }
-            if (!forward && (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0) {
-                c.getTransportControls().skipToPrevious();
-                return true;
-            }
-            if (!forward) {
-                c.getTransportControls().seekTo(0L);
-                return true;
+            switch (decision) {
+                case NATIVE_NEXT:
+                    if (c != null) {
+                        c.getTransportControls().skipToNext();
+                        return true;
+                    }
+                    return false;
+                case NATIVE_PREV:
+                    if (c != null) {
+                        c.getTransportControls().skipToPrevious();
+                        return true;
+                    }
+                    return false;
+                case QUEUE_NEXT: {
+                    DjQueue.Item nextItem = DjQueue.shared().next();
+                    if (nextItem != null) {
+                        playUrl(app, nextItem.watchUrl, nextItem.title, cb);
+                        return true;
+                    }
+                    return false;
+                }
+                case QUEUE_PREV: {
+                    DjQueue.Item prevItem = DjQueue.shared().previous();
+                    if (prevItem != null) {
+                        playUrl(app, prevItem.watchUrl, prevItem.title, cb);
+                        return true;
+                    }
+                    return false;
+                }
+                case SEEK_TO_ZERO:
+                    if (c != null) {
+                        c.getTransportControls().seekTo(0L);
+                        return true;
+                    }
+                    return false;
+                case NONE:
+                default:
+                    return false;
             }
         } catch (RuntimeException ignored) {
             return false;
         }
-        return false;
+    }
+
+    public static boolean skipIfPlaying(Context ctx, boolean forward) {
+        return skipOrQueueFallback(ctx, forward, null);
     }
 
     private static void sendChecked(Context app, PlayerTarget target, boolean play, int gen, int attempt) {

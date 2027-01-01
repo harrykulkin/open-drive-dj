@@ -2,6 +2,7 @@ package dev.opendrivedj.settings;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -43,6 +44,7 @@ public class SettingsActivity extends Activity {
     private TextView badgeMic;
     private TextView badgePostNotif;
     private TextView badgeAssist;
+    private TextView commentTracklistHint;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -132,23 +134,20 @@ public class SettingsActivity extends Activity {
                 SecureSettingsStore.isFallbackLyricsProvidersEnabled(this));
         CheckBox cbCommentTracklist = checkbox("Parse comment tracklists for compilations",
                 SecureSettingsStore.isCommentTracklistEnabled(this));
+        commentTracklistHint = label("", 11, Color.rgb(251, 191, 36));
         root.addView(cbFallbackLyrics);
         root.addView(cbCommentTracklist);
+        root.addView(commentTracklistHint);
 
-        // TTS Voice Tuning & Optional BYOK TTS Slot
+        // TTS Voice Tuning (BYOK streaming TTS deferred to Phase 4)
         root.addView(section("TTS Voice Settings"));
         EditText ttsRateInput = plainInput("Speech rate (0.5 - 2.0, default 1.0)",
                 String.valueOf(SecureSettingsStore.getTtsSpeechRate(this)));
         EditText ttsPitchInput = plainInput("Pitch (0.5 - 2.0, default 1.0)",
                 String.valueOf(SecureSettingsStore.getTtsPitch(this)));
-        EditText ttsEndpointInput = plainInput("Optional BYOK TTS endpoint (/audio/speech)",
-                SecureSettingsStore.getTtsByokEndpoint(this));
-        EditText ttsKeyInput = secretInput("Optional BYOK TTS API key",
-                SecureSettingsStore.getTtsByokApiKey(this));
         root.addView(ttsRateInput);
         root.addView(ttsPitchInput);
-        root.addView(ttsEndpointInput);
-        root.addView(ttsKeyInput);
+        root.addView(label("BYOK streaming TTS (/audio/speech) is planned for Phase 4.", 11, Color.rgb(148, 163, 184)));
 
         // BYOK Keys
         root.addView(section("YouTube Data API v3 Key (BYOK)"));
@@ -187,13 +186,12 @@ public class SettingsActivity extends Activity {
             SecureSettingsStore.setCommentTracklistEnabled(this, cbCommentTracklist.isChecked());
             SecureSettingsStore.setTtsSpeechRate(this, parseFloatOrDefault(ttsRateInput.getText().toString(), 1.0f));
             SecureSettingsStore.setTtsPitch(this, parseFloatOrDefault(ttsPitchInput.getText().toString(), 1.0f));
-            SecureSettingsStore.setTtsByokEndpoint(this, ttsEndpointInput.getText().toString());
-            SecureSettingsStore.setTtsByokApiKey(this, ttsKeyInput.getText().toString());
             SecureSettingsStore.setYouTubeApiKey(this, ytKeyInput.getText().toString());
             SecureSettingsStore.setLlmProvider(this, providers[llmSpinner.getSelectedItemPosition()]);
             SecureSettingsStore.setLlmApiKey(this, llmKeyInput.getText().toString());
             SecureSettingsStore.setLlmBaseUrl(this, llmBaseInput.getText().toString());
             SecureSettingsStore.setLlmModel(this, llmModelInput.getText().toString());
+            refreshCommentTracklistHint();
             Toast.makeText(this, "Saved (keys encrypted)", Toast.LENGTH_SHORT).show();
         });
         root.addView(saveBtn);
@@ -203,12 +201,26 @@ public class SettingsActivity extends Activity {
 
         setContentView(scroll);
         refreshPermissionBadges();
+        refreshCommentTracklistHint();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refreshPermissionBadges();
+        refreshCommentTracklistHint();
+    }
+
+    private void refreshCommentTracklistHint() {
+        if (commentTracklistHint == null) return;
+        boolean hasKey = !SecureSettingsStore.getYouTubeApiKey(this).isEmpty();
+        if (hasKey) {
+            commentTracklistHint.setText("Uses YouTube commentThreads.list (1 quota unit/video, cached).");
+            commentTracklistHint.setTextColor(Color.rgb(148, 163, 184));
+        } else {
+            commentTracklistHint.setText("Requires a YouTube Data API v3 key (BYOK) below to fetch comment tracklists.");
+            commentTracklistHint.setTextColor(Color.rgb(251, 191, 36));
+        }
     }
 
     @Override
@@ -244,7 +256,17 @@ public class SettingsActivity extends Activity {
 
     private boolean isNotificationAccessEnabled() {
         String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        return flat != null && flat.contains(getPackageName());
+        if (flat == null || flat.isEmpty()) {
+            return false;
+        }
+        String myPkg = getPackageName();
+        for (String entry : flat.split(":")) {
+            ComponentName cn = ComponentName.unflattenFromString(entry.trim());
+            if (cn != null && myPkg.equals(cn.getPackageName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void refreshPermissionBadges() {

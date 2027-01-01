@@ -11,7 +11,10 @@ import dev.opendrivedj.playback.PlayerTarget;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -44,7 +47,24 @@ public final class DjOrchestrator {
         return BOILERPLATE_RE.matcher(query.trim()).matches();
     }
 
-    /** Picks a taste-based query from favorites when the user gives a boilerplate request. */
+    /** Extracts up to 3 unique non-empty search queries from the LLM plan (or falls back). */
+    public static List<String> resolveSearchQueries(DjLlmClient.DjPlan plan, String fallbackQuery) {
+        Set<String> unique = new LinkedHashSet<>();
+        if (plan != null && plan.queries != null) {
+            for (String q : plan.queries) {
+                if (q != null && !q.trim().isEmpty()) {
+                    unique.add(q.trim());
+                    if (unique.size() >= 3) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (unique.isEmpty() && fallbackQuery != null && !fallbackQuery.trim().isEmpty()) {
+            unique.add(fallbackQuery.trim());
+        }
+        return new ArrayList<>(unique);
+    }
     public static String resolveQueryWithTaste(String rawQuery, List<String> favorites) {
         String q = rawQuery == null ? "" : rawQuery.trim();
         if (isBoilerplateQuery(q) && favorites != null && !favorites.isEmpty()) {
@@ -115,31 +135,43 @@ public final class DjOrchestrator {
                         SecureSettingsStore.getLlmModel(app),
                         query,
                         favs);
-                String searchTerm = (plan != null && !plan.queries.isEmpty()) ? plan.queries.get(0) : query;
-                String handle = (plan != null && !plan.artistHandle.isEmpty()) ? plan.artistHandle : "";
-                if (handle.isEmpty() && searchTerm.startsWith("@")) {
-                    int sp = searchTerm.indexOf(' ');
-                    handle = sp > 0 ? searchTerm.substring(0, sp) : searchTerm;
-                }
-                String channelId = handle.isEmpty() ? null : YouTubeApiClient.resolveChannelId(ytKey, handle);
+                List<String> plannedQueries = resolveSearchQueries(plan, query);
+                String primaryQuery = plannedQueries.isEmpty() ? query : plannedQueries.get(0);
+                String planHandle = (plan != null && !plan.artistHandle.isEmpty()) ? plan.artistHandle : "";
 
-                List<YouTubeApiClient.SearchResult> results = YouTubeApiClient.searchMusicVideos(
-                        ytKey, searchTerm, channelId, YouTubeApiClient.DEFAULT_MAX_RESULTS);
-                if (results.isEmpty()) {
+                List<YouTubeApiClient.SearchResult> combinedResults = new ArrayList<>();
+                Set<String> seenVideoIds = new HashSet<>();
+                for (int i = 0; i < plannedQueries.size(); i++) {
+                    String searchTerm = plannedQueries.get(i);
+                    String handle = (i == 0) ? planHandle : "";
+                    if (handle.isEmpty() && searchTerm.startsWith("@")) {
+                        int sp = searchTerm.indexOf(' ');
+                        handle = sp > 0 ? searchTerm.substring(0, sp) : searchTerm;
+                    }
+                    String channelId = handle.isEmpty() ? null : YouTubeApiClient.resolveChannelId(ytKey, handle);
+                    List<YouTubeApiClient.SearchResult> batch = YouTubeApiClient.searchMusicVideos(
+                            ytKey, searchTerm, channelId, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                    for (YouTubeApiClient.SearchResult r : batch) {
+                        if (r != null && r.videoId != null && seenVideoIds.add(r.videoId)) {
+                            combinedResults.add(r);
+                        }
+                    }
+                }
+                if (combinedResults.isEmpty()) {
                     return new Outcome("Could not find a matching track for " + query, true);
                 }
                 List<DjQueue.Item> queueItems = new ArrayList<>();
-                for (YouTubeApiClient.SearchResult r : results) {
+                for (YouTubeApiClient.SearchResult r : combinedResults) {
                     queueItems.add(r.toQueueItem());
                 }
                 DjQueue.shared().replaceWithFiltered(queueItems);
                 DjQueue.Item first = DjQueue.shared().next();
                 if (first == null) {
-                    YouTubeApiClient.SearchResult rawFirst = results.get(0);
+                    YouTubeApiClient.SearchResult rawFirst = combinedResults.get(0);
                     first = rawFirst.toQueueItem();
                     DjQueue.shared().markPlayed(first);
                 }
-                LocalTasteStore.recordPlay(app, searchTerm);
+                LocalTasteStore.recordPlay(app, primaryQuery);
                 LyricsTracker.setActiveVideoId(first.videoId);
                 PlaybackRouter.playUrl(app, first.watchUrl, first.title, overlayCallback(app));
                 String reply = (plan != null && !plan.spokenIntro.isEmpty())

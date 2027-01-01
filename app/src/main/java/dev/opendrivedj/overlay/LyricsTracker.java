@@ -45,10 +45,9 @@ public final class LyricsTracker {
     private static UiListener uiListener;
     private static boolean running = false;
 
-    private static String activeTrackKey = "";
-    private static String activeVideoId = "";
-    private static String enrichedVideoId = "";
+    private static final LyricsTrackerState STATE = new LyricsTrackerState();
     private static boolean enriching = false;
+    private static boolean fetchingComments = false;
     private static YouTubeMetaEnricher.VideoMeta activeMeta = null;
     private static List<DescriptionChapterParser.Chapter> optionalCommentChapters = null;
 
@@ -57,7 +56,6 @@ public final class LyricsTracker {
     private static String displayTitle = "OpenDriveDJ";
     private static String activeBadge = "";
     private static LrclibLyrics.Track activeTrack = null;
-    private static boolean fetching = false;
     private static long offsetMs = 0L;
     private static long pausedSinceMs = 0L;
     private static long demoStartMs = 0L;
@@ -98,7 +96,11 @@ public final class LyricsTracker {
                 overrideArtist = hintArtist == null ? "" : hintArtist.trim();
             }
             if (videoId != null && !videoId.trim().isEmpty()) {
-                activeVideoId = videoId.trim();
+                if (STATE.setActiveVideoId(videoId)) {
+                    activeMeta = null;
+                    optionalCommentChapters = null;
+                    activeTrack = null;
+                }
             }
             pausedSinceMs = 0L;
             demoStartMs = SystemClock.elapsedRealtime();
@@ -112,13 +114,12 @@ public final class LyricsTracker {
         MAIN.post(() -> {
             running = false;
             MAIN.removeCallbacks(TICK);
-            activeTrackKey = "";
+            STATE.stop();
             activeTrack = null;
             activeMeta = null;
             optionalCommentChapters = null;
-            enrichedVideoId = "";
-            fetching = false;
             enriching = false;
+            fetchingComments = false;
             pausedSinceMs = 0L;
             lastPublishedAaLine = "";
             activeBadge = "";
@@ -127,13 +128,11 @@ public final class LyricsTracker {
 
     public static void setActiveVideoId(String videoId) {
         MAIN.post(() -> {
-            String vid = videoId == null ? "" : videoId.trim();
-            if (!vid.equals(activeVideoId)) {
-                activeVideoId = vid;
+            if (STATE.setActiveVideoId(videoId)) {
                 activeMeta = null;
                 optionalCommentChapters = null;
-                enrichedVideoId = "";
-                activeTrackKey = "";
+                activeTrack = null;
+                emitStatus();
             }
         });
     }
@@ -148,7 +147,7 @@ public final class LyricsTracker {
     public static void refresh() {
         MAIN.post(() -> {
             LrclibLyrics.clearCache();
-            activeTrackKey = "";
+            STATE.refresh();
             activeTrack = null;
             emitStatus();
         });
@@ -156,7 +155,7 @@ public final class LyricsTracker {
 
     private static void emitStatus() {
         String syncTag = activeTrack == null
-                ? (fetching ? "Searching lyrics..." : "Lyrics unavailable")
+                ? (STATE.isFetching() ? "Searching lyrics..." : "Lyrics unavailable")
                 : (activeTrack.synced ? "Synced" : "Plain lyrics");
         String offTag = offsetMs == 0L ? "" : String.format(" · offset %+.1fs", offsetMs / 1000.0);
         String badge = LrclibLyrics.combineBadges(
@@ -191,9 +190,12 @@ public final class LyricsTracker {
             long durationMs = ctx == null ? 0L : ctx.durationMs;
             long posMs = ctx == null ? 0L : ctx.positionMs;
             boolean playing = ctx != null && ctx.playing;
-            String vid = (ctx != null && !ctx.videoId.isEmpty()) ? ctx.videoId : activeVideoId;
+            String vid = (ctx != null && !ctx.videoId.isEmpty()) ? ctx.videoId : STATE.getActiveVideoId();
             if (vid.isEmpty()) {
-                vid = PlaybackRouter.getLastLaunchedVideoId();
+                String fallbackVid = PlaybackRouter.getLastLaunchedVideoId();
+                if (!STATE.isInvalidatedVideoId(fallbackVid)) {
+                    vid = fallbackVid;
+                }
             }
 
             if (title.isEmpty() && !overrideTitle.isEmpty()) {
@@ -222,9 +224,20 @@ public final class LyricsTracker {
                 pausedSinceMs = 0L;
             }
 
+            // Invalidate stale videoId/activeMeta if MediaSession title abruptly changed.
+            if (STATE.observeRawTitle(title, vid)) {
+                vid = "";
+                activeMeta = null;
+                optionalCommentChapters = null;
+                activeTrack = null;
+            }
+
+            long nowTickMs = SystemClock.elapsedRealtime();
+            boolean isCompilation = LrclibLyrics.isCompilationTitle(title);
+
             // Enrich videoId metadata once for chapters (1 quota unit, cached).
             String ytKey = SecureSettingsStore.getYouTubeApiKey(appCtx);
-            if (!ytKey.isEmpty() && !vid.isEmpty() && !vid.equals(enrichedVideoId) && !enriching) {
+            if (!ytKey.isEmpty() && !vid.isEmpty() && !vid.equals(STATE.getEnrichedVideoId()) && !enriching) {
                 enriching = true;
                 final String fVid = vid;
                 final String fKey = ytKey;
@@ -232,7 +245,13 @@ public final class LyricsTracker {
                     YouTubeMetaEnricher.VideoMeta meta = YouTubeMetaEnricher.enrich(fKey, fVid);
                     MAIN.post(() -> {
                         enriching = false;
-                        enrichedVideoId = fVid;
+                        if (!fVid.equals(STATE.getActiveVideoId()) && !fVid.equals(PlaybackRouter.getLastLaunchedVideoId())) {
+                            return;
+                        }
+                        if (STATE.isInvalidatedVideoId(fVid)) {
+                            return;
+                        }
+                        STATE.markEnriched(fVid);
                         if (meta != null) {
                             activeMeta = meta;
                         }
@@ -240,37 +259,69 @@ public final class LyricsTracker {
                 });
             }
 
+            // Opt-in comment tracklist fetch (1 quota unit, cached) for compilations without description chapters.
+            boolean hasMetaChapters = activeMeta != null && !activeMeta.chapters.isEmpty();
+            if (isCompilation && !hasMetaChapters && !ytKey.isEmpty() && !vid.isEmpty()
+                    && SecureSettingsStore.isCommentTracklistEnabled(appCtx)
+                    && !vid.equals(STATE.getCommentFetchedVideoId()) && !fetchingComments) {
+                fetchingComments = true;
+                final String fVid = vid;
+                final String fKey = ytKey;
+                EXEC.execute(() -> {
+                    List<DescriptionChapterParser.Chapter> parsed = CommentTracklistParser.fetchAndParse(fKey, fVid);
+                    MAIN.post(() -> {
+                        fetchingComments = false;
+                        if (STATE.isInvalidatedVideoId(fVid)) {
+                            return;
+                        }
+                        STATE.markCommentFetched(fVid);
+                        if (!parsed.isEmpty() && (fVid.equals(STATE.getActiveVideoId())
+                                || fVid.equals(PlaybackRouter.getLastLaunchedVideoId()))) {
+                            optionalCommentChapters = parsed;
+                        }
+                    });
+                });
+            }
+
             // Compilation priority: resolve chapter tracklist before single-song matching.
-            boolean isCompilation = LrclibLyrics.isCompilationTitle(title);
             List<DescriptionChapterParser.Chapter> chapters = null;
-            if (activeMeta != null && !activeMeta.chapters.isEmpty()) {
+            if (hasMetaChapters) {
                 chapters = activeMeta.chapters;
             } else if (isCompilation && SecureSettingsStore.isCommentTracklistEnabled(appCtx)
                     && optionalCommentChapters != null && !optionalCommentChapters.isEmpty()) {
                 chapters = optionalCommentChapters;
             }
 
+            // Wait up to 1.5s for YouTubeMetaEnricher on compilation-style titles before single-song lookup.
+            boolean hasChapters = chapters != null && !chapters.isEmpty();
+            if (STATE.shouldWaitForCompilationEnricher(isCompilation, !ytKey.isEmpty(), vid, hasChapters, nowTickMs)) {
+                MAIN.postDelayed(this, TICK_MS);
+                return;
+            }
+
             String chapterBadge = "";
             long effectivePosForChapter = posMs;
-            if (chapters != null && !chapters.isEmpty()) {
+            boolean chapterActive = false;
+            if (hasChapters) {
                 DescriptionChapterParser.Chapter ch =
                         DescriptionChapterParser.chapterAt(chapters, effectivePosForChapter);
                 if (ch != null && !ch.label.isEmpty()) {
                     title = ch.label;
                     posMs = Math.max(0L, effectivePosForChapter - ch.startMs);
+                    durationMs = 0L; // Never pass full compilation length for an individual chapter.
                     chapterBadge = computeChapterBadge(chapters, ch);
+                    chapterActive = true;
                 }
             }
             activeBadge = chapterBadge;
 
-            String trackKey = title + "|" + artist + "|" + vid;
-            if (!title.isEmpty() && !trackKey.equals(activeTrackKey) && !fetching) {
-                activeTrackKey = trackKey;
+            String trackKey = title + "|" + artist + "|" + vid + (chapterActive ? "|ch" : "");
+            if (!title.isEmpty() && !trackKey.equals(STATE.getActiveTrackKey()) && !STATE.isFetching()) {
+                final int myGen = STATE.beginFetch(trackKey);
                 activeTrack = null;
                 offsetMs = 0L;
                 String[] norm = LrclibLyrics.normalizeTrack(title, artist);
                 displayTitle = norm[1].isEmpty() ? norm[0] : (norm[1] + " - " + norm[0]);
-                fetching = true;
                 emitStatus();
                 UiListener l = uiListener;
                 if (l != null) {
@@ -279,13 +330,13 @@ public final class LyricsTracker {
                 final String fTitle = title;
                 final String fArtist = artist;
                 final long fDur = durationMs;
-                final String fKey = trackKey;
                 final boolean allowFallback = SecureSettingsStore.isFallbackLyricsProvidersEnabled(appCtx);
                 EXEC.execute(() -> {
                     LrclibLyrics.Track fetched = LrclibFetcher.fetch(fTitle, fArtist, fDur, allowFallback);
                     MAIN.post(() -> {
-                        if (!fKey.equals(activeTrackKey)) return;
-                        fetching = false;
+                        if (!STATE.completeFetch(myGen)) {
+                            return;
+                        }
                         activeTrack = fetched;
                         if (fetched != null && fetched.title != null && !fetched.title.isEmpty()) {
                             displayTitle = fetched.artist == null || fetched.artist.isEmpty()

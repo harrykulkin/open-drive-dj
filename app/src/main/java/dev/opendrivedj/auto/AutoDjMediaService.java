@@ -4,7 +4,11 @@ import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.UiModeManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
@@ -74,6 +78,7 @@ public class AutoDjMediaService extends MediaBrowserService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ButtonGuard buttonGuard = new ButtonGuard();
+    private final CarConnectionState carConnection = new CarConnectionState();
     private final TtsSpeaker tts = new TtsSpeaker();
     private VoiceInputController voiceInput;
     private MediaSession session;
@@ -81,7 +86,16 @@ public class AutoDjMediaService extends MediaBrowserService {
     private AudioFocusRequest focusListening;
     private AudioFocusRequest focusSpeaking;
     private volatile VoiceState voiceState = VoiceState.IDLE;
-    private volatile boolean carConnected;
+    private boolean carModeReceiverRegistered = false;
+
+    private final BroadcastReceiver carModeExitReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent != null && UiModeManager.ACTION_EXIT_CAR_MODE.equals(intent.getAction())) {
+                carConnection.onCarModeExited();
+            }
+        }
+    };
 
     private final SkipPress skipPress = new SkipPress(new SkipPress.Out() {
         @Override
@@ -112,7 +126,7 @@ public class AutoDjMediaService extends MediaBrowserService {
         AutoDjMediaService s = live;
         if (s == null || lyricLine == null || lyricLine.trim().isEmpty()) return;
         s.main.post(() -> {
-            if (s.session != null && s.voiceState == VoiceState.IDLE && s.carConnected) {
+            if (s.session != null && s.voiceState == VoiceState.IDLE && s.carConnection.isConnected()) {
                 s.updateMetadata(
                         trackTitle == null || trackTitle.isEmpty() ? "OpenDriveDJ" : trackTitle,
                         lyricLine.trim(),
@@ -209,6 +223,17 @@ public class AutoDjMediaService extends MediaBrowserService {
         if (SecureSettingsStore.isAaLyricMirrorEnabled(this)) {
             LyricsTracker.start(this, "", "");
         }
+        try {
+            IntentFilter filter = new IntentFilter(UiModeManager.ACTION_EXIT_CAR_MODE);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(carModeExitReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(carModeExitReceiver, filter);
+            }
+            carModeReceiverRegistered = true;
+        } catch (RuntimeException ignored) {
+            carModeReceiverRegistered = false;
+        }
     }
 
     @Override
@@ -230,8 +255,8 @@ public class AutoDjMediaService extends MediaBrowserService {
     public BrowserRoot onGetRoot(String clientPackageName, int clientUid, Bundle rootHints) {
         if (clientPackageName != null && (ALLOWED_CLIENTS.contains(clientPackageName)
                 || clientPackageName.equals(getPackageName()))) {
-            carConnected = "com.google.android.projection.gearhead".equals(clientPackageName);
-            if (carConnected && SecureSettingsStore.isAaLyricMirrorEnabled(this)) {
+            boolean gearheadConnected = carConnection.onClientConnected(clientPackageName);
+            if (gearheadConnected && SecureSettingsStore.isAaLyricMirrorEnabled(this)) {
                 LyricsTracker.start(this, "", "");
             }
             return new BrowserRoot(ROOT_ID, null);
@@ -402,6 +427,16 @@ public class AutoDjMediaService extends MediaBrowserService {
     @Override
     public void onDestroy() {
         live = null;
+        carConnection.onServiceDestroyed();
+        if (carModeReceiverRegistered) {
+            try {
+                unregisterReceiver(carModeExitReceiver);
+            } catch (RuntimeException ignored) {
+                // already unregistered
+            }
+            carModeReceiverRegistered = false;
+        }
+        LyricsTracker.stop();
         voiceInput.stop();
         tts.shutdown();
         worker.shutdownNow();

@@ -183,7 +183,9 @@ public final class LyricsOverlayManager {
                     if (currentLp != null && wm != null && rootView != null) {
                         // Gravity.BOTTOM: dragging up (negative dy) increases bottom y offset.
                         int minPx = (int) (24 * dp);
-                        int maxPx = (int) (600 * dp);
+                        int screenHeightPx = app.getResources().getDisplayMetrics().heightPixels;
+                        int barHeightPx = rootView.getHeight() > 0 ? rootView.getHeight() : (int) (110 * dp);
+                        int maxPx = Math.max(minPx, screenHeightPx - barHeightPx - (int) (48 * dp));
                         currentLp.y = Math.max(minPx, Math.min(maxPx, currentLp.y - deltaPx));
                         try {
                             wm.updateViewLayout(rootView, currentLp);

@@ -1,0 +1,51 @@
+package dev.opendrivedj.playback;
+
+/**
+ * Pure-JVM decision logic for skip-next and skip-previous transport routing.
+ * - {@code forward=true}: native skip if supported; otherwise {@link Action#QUEUE_NEXT}
+ *   or {@link Action#NONE} (no {@code relaunchLast()} on queue exhaustion).
+ * - {@code forward=false}: native skip if supported; otherwise for players without
+ *   {@code ACTION_SKIP_TO_PREVIOUS} (e.g. Brave), {@code <= 3s} prefers {@link Action#QUEUE_PREV}
+ *   and {@code > 3s} performs {@link Action#SEEK_TO_ZERO}.
+ */
+public final class PlaybackSkipPolicy {
+    public static final long PREV_RESTART_THRESHOLD_MS = 3_000L;
+
+    public enum Action {
+        NATIVE_NEXT,
+        NATIVE_PREV,
+        QUEUE_NEXT,
+        QUEUE_PREV,
+        SEEK_TO_ZERO,
+        NONE
+    }
+
+    private PlaybackSkipPolicy() {
+    }
+
+    public static Action resolve(
+            boolean isPlaying,
+            boolean hasSkipNext,
+            boolean hasSkipPrev,
+            long positionMs,
+            boolean forward,
+            boolean hasQueueNext,
+            boolean hasQueuePrev) {
+        if (forward) {
+            if (isPlaying && hasSkipNext) {
+                return Action.NATIVE_NEXT;
+            }
+            return hasQueueNext ? Action.QUEUE_NEXT : Action.NONE;
+        }
+        if (isPlaying && hasSkipPrev) {
+            return Action.NATIVE_PREV;
+        }
+        if (isPlaying) {
+            if (positionMs <= PREV_RESTART_THRESHOLD_MS && hasQueuePrev) {
+                return Action.QUEUE_PREV;
+            }
+            return Action.SEEK_TO_ZERO;
+        }
+        return hasQueuePrev ? Action.QUEUE_PREV : Action.NONE;
+    }
+}

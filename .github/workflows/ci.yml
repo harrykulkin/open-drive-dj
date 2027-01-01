@@ -21,28 +21,8 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Run pure JVM unit tests
-        run: |
-          mkdir -p build/test-classes
-          javac -encoding UTF-8 -d build/test-classes \
-            app/src/main/java/dev/opendrivedj/auto/SkipPress.java \
-            app/src/main/java/dev/opendrivedj/auto/ButtonGuard.java \
-            app/src/main/java/dev/opendrivedj/auto/SttEndpointPolicy.java \
-            app/src/main/java/dev/opendrivedj/lyrics/DescriptionChapterParser.java \
-            app/src/main/java/dev/opendrivedj/lyrics/AaLyricFormatter.java \
-            app/src/main/java/dev/opendrivedj/lyrics/LrclibLyrics.java \
-            app/src/main/java/dev/opendrivedj/dj/DjIntentParser.java \
-            app/src/main/java/dev/opendrivedj/dj/ChannelIdCache.java \
-            app/src/assist/java/dev/opendrivedj/assist/BrowserUnmutePolicy.java \
-            app/src/test/java/dev/opendrivedj/*.java \
-            app/src/testAssist/java/dev/opendrivedj/assist/*.java
-          java -cp build/test-classes dev.opendrivedj.OpenDriveDjTestRunner
-          java -cp build/test-classes dev.opendrivedj.assist.BrowserUnmutePolicyTest
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.11.1"
-
-      - name: Build core and assist debug APKs
-        run: gradle assembleCoreDebug assembleAssistDebug --no-daemon
+      - name: Run unit tests and build core and assist debug APKs
+        run: ./gradlew testCoreDebugUnitTest testAssistDebugUnitTest assembleCoreDebug assembleAssistDebug --no-daemon

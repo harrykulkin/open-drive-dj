@@ -21,6 +21,9 @@ public final class OpenDriveDjTestRunner {
         suites.put("DjQueueTest", DjQueueTest::runAll);
         suites.put("DjLlmClientPlanTest", DjLlmClientPlanTest::runAll);
         suites.put("ZeroKeyAndTasteTest", ZeroKeyAndTasteTest::runAll);
+        suites.put("LyricsTrackerStateTest", LyricsTrackerStateTest::runAll);
+        suites.put("PlaybackSkipPolicyTest", PlaybackSkipPolicyTest::runAll);
+        suites.put("CarConnectionStateTest", CarConnectionStateTest::runAll);
 
         int passed = 0;
         int failed = 0;
