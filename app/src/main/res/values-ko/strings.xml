@@ -2,15 +2,15 @@
 <resources>
     <string name="app_name">OpenDriveDJ</string>
     <string name="settings_title">OpenDriveDJ 설정</string>
-    <string name="settings_subtitle">BYOK API 키는 AndroidKeyStore AES-256-GCM으로 기기에 암호화 저장됩니다.</string>
+    <string name="settings_subtitle">키 없이 바로 사용 가능 (무료)</string>
     <string name="notif_channel_name">드라이빙 DJ</string>
     <string name="notif_channel_desc">Android Auto 음성 DJ 세션</string>
 
     <!-- Common -->
-    <string name="btn_open_dj_remote">DJ 리모컨 열기</string>
+    <string name="btn_open_dj_remote">DJ 리모컨</string>
     <string name="btn_settings">설정</string>
-    <string name="btn_save_settings">설정 저장</string>
-    <string name="btn_preview_overlay">가사 오버레이 미리보기</string>
+    <string name="btn_save_settings">저장</string>
+    <string name="btn_preview_overlay">미리보기</string>
     <string name="btn_pick">선곡</string>
     <string name="btn_prev">이전곡</string>
     <string name="btn_play">재생</string>
@@ -45,25 +45,37 @@
     <string name="opt_aa_auto_overlay">재생 시 가사 오버레이 자동 열기</string>
     <string name="opt_aa_announce_track">DJ 응답을 TTS로 안내</string>
 
-    <string name="section_lyrics_providers">추가 가사 소스 (선택, 기본 꺼짐)</string>
+    <string name="section_lyrics_providers">추가 가사 / 댓글 옵션 (선택)</string>
     <string name="opt_fallback_lyrics">보조 가사 소스 (NetEase / QQ)</string>
     <string name="opt_comment_tracklist">모음집 댓글 트랙리스트 분석</string>
-    <string name="hint_comment_tracklist_enabled">YouTube commentThreads.list 사용 (영상당 쿼터 1, 캐시됨).</string>
-    <string name="hint_comment_tracklist_no_key">댓글 트랙리스트를 가져오려면 아래에 YouTube Data API v3 키(BYOK)를 입력하세요.</string>
+    <string name="hint_comment_tracklist_enabled">YouTube Data API 사용 (기기 내 캐시).</string>
+    <string name="hint_comment_tracklist_no_key">선택 사항: 댓글 트랙리스트를 불러오려면 고급 설정에서 YouTube API 키를 입력하세요.</string>
 
-    <string name="section_tts_settings">TTS 음성 설정</string>
-    <string name="label_tts_rate">말하기 속도 (0.5 - 2.0, 기본 1.0)</string>
-    <string name="label_tts_pitch">음높이 (0.5 - 2.0, 기본 1.0)</string>
-    <string name="hint_tts_byok_planned">BYOK 스트리밍 TTS(/audio/speech)는 Phase 4 예정입니다.</string>
+    <string name="section_tts_settings">음성 속도 / 음높이</string>
+    <string name="label_voice_speed_fmt">음성 속도: %1$s (%2$.1fx)</string>
+    <string name="label_voice_pitch_fmt">음높이: %1$s (%2$.1fx)</string>
+    <string name="voice_speed_slow">느리게</string>
+    <string name="voice_speed_normal">보통</string>
+    <string name="voice_speed_fast">빠르게</string>
+    <string name="voice_pitch_low">낮게</string>
+    <string name="voice_pitch_normal">보통</string>
+    <string name="voice_pitch_high">높게</string>
 
-    <string name="section_youtube_key">YouTube Data API v3 키 (BYOK)</string>
+    <string name="section_advanced_collapsed">▸ 고급 설정 (선택 · 개발자용)</string>
+    <string name="section_advanced_expanded">▾ 고급 설정 (선택 · 개발자용)</string>
+    <string name="hint_advanced_keys_encrypted">선택 입력 키는 AndroidKeyStore AES-256-GCM으로 기기에 암호화 저장됩니다.</string>
+
+    <string name="section_youtube_key">YouTube Data API v3 키</string>
     <string name="hint_youtube_key">YouTube API 키 (선택)</string>
 
-    <string name="section_llm_provider">LLM 제공자 (BYOK)</string>
+    <string name="section_llm_provider">LLM 제공자</string>
+    <string name="llm_provider_none">사용 안 함 (기본 · 무료)</string>
+    <string name="llm_provider_openai_compat">OpenAI 호환</string>
+    <string name="llm_provider_gemini_rest">Google Gemini</string>
     <string name="label_llm_key">API 키 (선택)</string>
     <string name="hint_llm_key">LLM API 키 (선택)</string>
-    <string name="label_llm_base_url">Base URL</string>
-    <string name="hint_llm_base_url">Base URL (OpenAI 호환)</string>
+    <string name="label_llm_base_url">기본 URL</string>
+    <string name="hint_llm_base_url">기본 URL (OpenAI 호환)</string>
     <string name="label_llm_model">모델</string>
     <string name="hint_llm_model">모델 이름</string>
 
@@ -71,7 +83,7 @@
     <string name="preview_sample_artist">아이유</string>
 
     <!-- Toasts -->
-    <string name="toast_saved_encrypted">저장했습니다 (키 암호화됨)</string>
+    <string name="toast_saved_encrypted">설정을 저장했습니다</string>
     <string name="toast_perm_granted">권한을 허용했습니다</string>
     <string name="toast_perm_denied">권한이 거부되었습니다</string>
     <string name="toast_mic_already_granted">마이크 권한이 이미 허용되어 있습니다</string>

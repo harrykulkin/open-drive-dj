@@ -2,15 +2,15 @@
 <resources>
     <string name="app_name">OpenDriveDJ</string>
     <string name="settings_title">OpenDriveDJ Settings</string>
-    <string name="settings_subtitle">BYOK keys are encrypted locally with AndroidKeyStore AES-256-GCM.</string>
+    <string name="settings_subtitle">Ready to use without any API key (free).</string>
     <string name="notif_channel_name">Driving DJ</string>
     <string name="notif_channel_desc">Active Android Auto voice DJ session</string>
 
     <!-- Common -->
-    <string name="btn_open_dj_remote">Open DJ Remote</string>
+    <string name="btn_open_dj_remote">DJ Remote</string>
     <string name="btn_settings">Settings</string>
-    <string name="btn_save_settings">Save Settings</string>
-    <string name="btn_preview_overlay">Preview Lyrics Overlay</string>
+    <string name="btn_save_settings">Save</string>
+    <string name="btn_preview_overlay">Preview</string>
     <string name="btn_pick">Pick</string>
     <string name="btn_prev">Prev</string>
     <string name="btn_play">Play</string>
@@ -45,21 +45,33 @@
     <string name="opt_aa_auto_overlay">Auto-open lyrics overlay on playback</string>
     <string name="opt_aa_announce_track">Speak DJ reply via TTS</string>
 
-    <string name="section_lyrics_providers">Lyrics Providers (Opt-in, Default OFF)</string>
-    <string name="opt_fallback_lyrics">Fallback providers (NetEase / QQ)</string>
+    <string name="section_lyrics_providers">Extra Lyrics &amp; Tracklist (Optional)</string>
+    <string name="opt_fallback_lyrics">Fallback lyrics sources (NetEase / QQ)</string>
     <string name="opt_comment_tracklist">Parse comment tracklists for compilations</string>
-    <string name="hint_comment_tracklist_enabled">Uses YouTube commentThreads.list (1 quota unit/video, cached).</string>
-    <string name="hint_comment_tracklist_no_key">Requires a YouTube Data API v3 key (BYOK) below to fetch comment tracklists.</string>
+    <string name="hint_comment_tracklist_enabled">Uses YouTube Data API (cached locally).</string>
+    <string name="hint_comment_tracklist_no_key">Optional: add a YouTube API key in Advanced Settings to load comment tracklists.</string>
 
-    <string name="section_tts_settings">TTS Voice Settings</string>
-    <string name="label_tts_rate">Speech rate (0.5 - 2.0, default 1.0)</string>
-    <string name="label_tts_pitch">Pitch (0.5 - 2.0, default 1.0)</string>
-    <string name="hint_tts_byok_planned">BYOK streaming TTS (/audio/speech) is planned for Phase 4.</string>
+    <string name="section_tts_settings">Voice Speed &amp; Pitch</string>
+    <string name="label_voice_speed_fmt">Speech speed: %1$s (%2$.1fx)</string>
+    <string name="label_voice_pitch_fmt">Voice pitch: %1$s (%2$.1fx)</string>
+    <string name="voice_speed_slow">Slow</string>
+    <string name="voice_speed_normal">Normal</string>
+    <string name="voice_speed_fast">Fast</string>
+    <string name="voice_pitch_low">Low</string>
+    <string name="voice_pitch_normal">Normal</string>
+    <string name="voice_pitch_high">High</string>
 
-    <string name="section_youtube_key">YouTube Data API v3 Key (BYOK)</string>
+    <string name="section_advanced_collapsed">▸ Advanced Settings (Optional · Developer)</string>
+    <string name="section_advanced_expanded">▾ Advanced Settings (Optional · Developer)</string>
+    <string name="hint_advanced_keys_encrypted">Optional keys are encrypted locally on your device (AndroidKeyStore AES-256-GCM).</string>
+
+    <string name="section_youtube_key">YouTube Data API v3 Key</string>
     <string name="hint_youtube_key">Optional YouTube API key</string>
 
-    <string name="section_llm_provider">LLM Provider (BYOK)</string>
+    <string name="section_llm_provider">LLM Provider</string>
+    <string name="llm_provider_none">None (Free · Default)</string>
+    <string name="llm_provider_openai_compat">OpenAI-Compatible</string>
+    <string name="llm_provider_gemini_rest">Google Gemini</string>
     <string name="label_llm_key">API key (optional)</string>
     <string name="hint_llm_key">Optional LLM API key</string>
     <string name="label_llm_base_url">Base URL</string>
@@ -71,7 +83,7 @@
     <string name="preview_sample_artist">IU</string>
 
     <!-- Toasts -->
-    <string name="toast_saved_encrypted">Saved (keys encrypted)</string>
+    <string name="toast_saved_encrypted">Settings saved</string>
     <string name="toast_perm_granted">Permission granted</string>
     <string name="toast_perm_denied">Permission denied</string>
     <string name="toast_mic_already_granted">Microphone already granted</string>

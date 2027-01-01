@@ -22,12 +22,14 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -47,6 +49,10 @@ import dev.opendrivedj.playback.PlayerTarget;
 public class SettingsActivity extends Activity {
     private static final int REQ_RECORD_AUDIO = 101;
     private static final int REQ_POST_NOTIFICATIONS = 102;
+    private static final float MIN_VOICE_VALUE = 0.5f;
+    private static final float MAX_VOICE_VALUE = 2.0f;
+    private static final float VOICE_STEP = 0.1f;
+    private static final int VOICE_SEEK_MAX = 15;
 
     private TextView badgeNotifAccess;
     private TextView badgeOverlay;
@@ -54,6 +60,7 @@ public class SettingsActivity extends Activity {
     private TextView badgePostNotif;
     private TextView badgeAssist;
     private TextView commentTracklistHint;
+    private boolean advancedExpanded = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,17 +88,11 @@ public class SettingsActivity extends Activity {
         scroll.addView(root);
 
         root.addView(label(getString(R.string.settings_title), 22, Color.WHITE));
-        root.addView(label(getString(R.string.settings_subtitle), 12, Color.rgb(148, 163, 184)));
+        TextView subtitle = label(getString(R.string.settings_subtitle), 13, Color.rgb(52, 211, 153));
+        subtitle.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
+        root.addView(subtitle);
 
-        Button remoteBtn = button(getString(R.string.btn_open_dj_remote), v ->
-                startActivity(new Intent(this, DjRemoteActivity.class)));
-        remoteBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(14, 116, 144)));
-        LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        remoteLp.topMargin = (int) (12 * dp);
-        root.addView(remoteBtn, remoteLp);
-
-        // Onboarding Permissions Checklist Card
+        // 1. Onboarding Permissions Checklist Card
         root.addView(section(getString(R.string.section_permissions)));
         LinearLayout permCard = new LinearLayout(this);
         permCard.setOrientation(LinearLayout.VERTICAL);
@@ -117,7 +118,7 @@ public class SettingsActivity extends Activity {
         }
         root.addView(permCard);
 
-        // Player target
+        // 2. Player target
         root.addView(section(getString(R.string.section_player_target)));
         PlayerTarget[] targets = PlayerTarget.values();
         String[] targetNames = new String[targets.length];
@@ -132,7 +133,7 @@ public class SettingsActivity extends Activity {
         Spinner playerSpinner = darkSpinner(targetNames, selectedTarget);
         root.addView(playerSpinner);
 
-        // Overlay mode
+        // 3. Overlay mode
         root.addView(section(getString(R.string.section_overlay_mode)));
         SecureSettingsStore.OverlayMode[] modes = SecureSettingsStore.OverlayMode.values();
         String[] modeNames = new String[modes.length];
@@ -149,7 +150,7 @@ public class SettingsActivity extends Activity {
         Spinner overlaySpinner = darkSpinner(modeNames, selectedMode);
         root.addView(overlaySpinner);
 
-        // Android Auto options
+        // 4. Android Auto & extra lyrics / comment options
         root.addView(section(getString(R.string.section_aa_options)));
         CheckBox cbMirror = checkbox(getString(R.string.opt_aa_mirror), SecureSettingsStore.isAaLyricMirrorEnabled(this));
         CheckBox cbAutoOverlay = checkbox(getString(R.string.opt_aa_auto_overlay), SecureSettingsStore.isAaAutoOverlayEnabled(this));
@@ -158,57 +159,149 @@ public class SettingsActivity extends Activity {
         root.addView(cbAutoOverlay);
         root.addView(cbAnnounce);
 
-        // Opt-in Lyrics Providers (default OFF)
         root.addView(section(getString(R.string.section_lyrics_providers)));
         CheckBox cbFallbackLyrics = checkbox(getString(R.string.opt_fallback_lyrics),
                 SecureSettingsStore.isFallbackLyricsProvidersEnabled(this));
         CheckBox cbCommentTracklist = checkbox(getString(R.string.opt_comment_tracklist),
                 SecureSettingsStore.isCommentTracklistEnabled(this));
         commentTracklistHint = label("", 11, Color.rgb(251, 191, 36));
+        commentTracklistHint.setPadding((int) (4 * dp), (int) (2 * dp), 0, 0);
         root.addView(cbFallbackLyrics);
         root.addView(cbCommentTracklist);
         root.addView(commentTracklistHint);
 
-        // TTS Voice Tuning (BYOK streaming TTS deferred to Phase 4)
+        // 5. Voice Speed & Pitch SeekBar Sliders
         root.addView(section(getString(R.string.section_tts_settings)));
-        root.addView(label(getString(R.string.label_tts_rate), 12, Color.rgb(203, 213, 225)));
-        EditText ttsRateInput = plainInput(getString(R.string.label_tts_rate),
-                String.valueOf(SecureSettingsStore.getTtsSpeechRate(this)));
-        root.addView(ttsRateInput);
-        root.addView(label(getString(R.string.label_tts_pitch), 12, Color.rgb(203, 213, 225)));
-        EditText ttsPitchInput = plainInput(getString(R.string.label_tts_pitch),
-                String.valueOf(SecureSettingsStore.getTtsPitch(this)));
-        root.addView(ttsPitchInput);
-        root.addView(label(getString(R.string.hint_tts_byok_planned), 11, Color.rgb(148, 163, 184)));
+        float initialRate = SecureSettingsStore.getTtsSpeechRate(this);
+        TextView speedLabel = label(formatSpeedLabel(initialRate), 13, Color.rgb(226, 232, 240));
+        speedLabel.setPadding(0, (int) (4 * dp), 0, (int) (2 * dp));
+        SeekBar speedSeek = voiceSeekBar(valueToProgress(initialRate));
+        speedSeek.setOnSeekBarChangeListener(new SimpleSeekListener(progress ->
+                speedLabel.setText(formatSpeedLabel(progressToValue(progress)))));
+        root.addView(speedLabel);
+        root.addView(speedSeek);
+        root.addView(scaleHintRow(
+                getString(R.string.voice_speed_slow),
+                getString(R.string.voice_speed_normal),
+                getString(R.string.voice_speed_fast)));
 
-        // BYOK Keys
-        root.addView(section(getString(R.string.section_youtube_key)));
+        float initialPitch = SecureSettingsStore.getTtsPitch(this);
+        TextView pitchLabel = label(formatPitchLabel(initialPitch), 13, Color.rgb(226, 232, 240));
+        pitchLabel.setPadding(0, (int) (10 * dp), 0, (int) (2 * dp));
+        SeekBar pitchSeek = voiceSeekBar(valueToProgress(initialPitch));
+        pitchSeek.setOnSeekBarChangeListener(new SimpleSeekListener(progress ->
+                pitchLabel.setText(formatPitchLabel(progressToValue(progress)))));
+        root.addView(pitchLabel);
+        root.addView(pitchSeek);
+        root.addView(scaleHintRow(
+                getString(R.string.voice_pitch_low),
+                getString(R.string.voice_pitch_normal),
+                getString(R.string.voice_pitch_high)));
+
+        // Collapsible Advanced Settings (Optional · Developer), default GONE
+        Button advancedToggle = button(getString(R.string.section_advanced_collapsed), null);
+        advancedToggle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        advancedToggle.setTextColor(Color.rgb(148, 163, 184));
+        advancedToggle.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(18, 25, 42)));
+        LinearLayout.LayoutParams advToggleLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        advToggleLp.topMargin = (int) (16 * dp);
+        root.addView(advancedToggle, advToggleLp);
+
+        LinearLayout advancedCard = new LinearLayout(this);
+        advancedCard.setOrientation(LinearLayout.VERTICAL);
+        advancedCard.setPadding((int) (12 * dp), (int) (10 * dp), (int) (12 * dp), (int) (12 * dp));
+        GradientDrawable advBg = new GradientDrawable();
+        advBg.setColor(Color.rgb(15, 22, 36));
+        advBg.setCornerRadius(12 * dp);
+        advBg.setStroke((int) Math.max(1, dp), Color.rgb(45, 62, 95));
+        advancedCard.setBackground(advBg);
+        advancedCard.setVisibility(View.GONE);
+        LinearLayout.LayoutParams advCardLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        advCardLp.topMargin = (int) (6 * dp);
+
+        advancedCard.addView(label(getString(R.string.hint_advanced_keys_encrypted), 11, Color.rgb(148, 163, 184)));
+
+        advancedCard.addView(section(getString(R.string.section_youtube_key)));
         EditText ytKeyInput = secretInput(getString(R.string.hint_youtube_key), SecureSettingsStore.getYouTubeApiKey(this));
-        root.addView(ytKeyInput);
+        advancedCard.addView(ytKeyInput);
 
-        root.addView(section(getString(R.string.section_llm_provider)));
+        advancedCard.addView(section(getString(R.string.section_llm_provider)));
         SecureSettingsStore.LlmProvider[] providers = SecureSettingsStore.LlmProvider.values();
         String[] providerNames = new String[providers.length];
         int selectedProvider = 0;
         SecureSettingsStore.LlmProvider currentProvider = SecureSettingsStore.getLlmProvider(this);
         for (int i = 0; i < providers.length; i++) {
-            providerNames[i] = providers[i].name();
+            providerNames[i] = providerDisplayName(providers[i]);
             if (providers[i] == currentProvider) selectedProvider = i;
         }
         Spinner llmSpinner = darkSpinner(providerNames, selectedProvider);
-        root.addView(llmSpinner);
+        advancedCard.addView(llmSpinner);
 
-        root.addView(label(getString(R.string.label_llm_key), 12, Color.rgb(203, 213, 225)));
+        LinearLayout llmDetails = new LinearLayout(this);
+        llmDetails.setOrientation(LinearLayout.VERTICAL);
+        llmDetails.setPadding(0, (int) (6 * dp), 0, 0);
+
+        llmDetails.addView(label(getString(R.string.label_llm_key), 12, Color.rgb(203, 213, 225)));
         EditText llmKeyInput = secretInput(getString(R.string.hint_llm_key), SecureSettingsStore.getLlmApiKey(this));
-        root.addView(llmKeyInput);
-        root.addView(label(getString(R.string.label_llm_base_url), 12, Color.rgb(203, 213, 225)));
+        llmDetails.addView(llmKeyInput);
+        llmDetails.addView(label(getString(R.string.label_llm_base_url), 12, Color.rgb(203, 213, 225)));
         EditText llmBaseInput = plainInput(getString(R.string.hint_llm_base_url), SecureSettingsStore.getLlmBaseUrl(this));
-        root.addView(llmBaseInput);
-        root.addView(label(getString(R.string.label_llm_model), 12, Color.rgb(203, 213, 225)));
+        llmDetails.addView(llmBaseInput);
+        llmDetails.addView(label(getString(R.string.label_llm_model), 12, Color.rgb(203, 213, 225)));
         EditText llmModelInput = plainInput(getString(R.string.hint_llm_model), SecureSettingsStore.getLlmModel(this));
-        root.addView(llmModelInput);
+        llmDetails.addView(llmModelInput);
+        llmDetails.setVisibility(currentProvider == SecureSettingsStore.LlmProvider.NONE ? View.GONE : View.VISIBLE);
+        advancedCard.addView(llmDetails);
 
-        // Actions
+        llmSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                boolean isNone = position >= 0 && position < providers.length
+                        && providers[position] == SecureSettingsStore.LlmProvider.NONE;
+                llmDetails.setVisibility(isNone ? View.GONE : View.VISIBLE);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+                llmDetails.setVisibility(View.GONE);
+            }
+        });
+
+        advancedToggle.setOnClickListener(v -> {
+            advancedExpanded = !advancedExpanded;
+            advancedCard.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+            advancedToggle.setText(getString(advancedExpanded
+                    ? R.string.section_advanced_expanded
+                    : R.string.section_advanced_collapsed));
+        });
+        root.addView(advancedCard, advCardLp);
+
+        // 6. Action Bar: [DJ Remote] [Preview] [Save]
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionRowLp.topMargin = (int) (18 * dp);
+
+        Button remoteBtn = button(getString(R.string.btn_open_dj_remote), v ->
+                startActivity(new Intent(this, DjRemoteActivity.class)));
+        remoteBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(14, 116, 144)));
+        LinearLayout.LayoutParams actionBtnLp1 = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        actionBtnLp1.rightMargin = (int) (6 * dp);
+        actionRow.addView(remoteBtn, actionBtnLp1);
+
+        Button previewBtn = button(getString(R.string.btn_preview_overlay), v ->
+                LyricsOverlayManager.show(this,
+                        getString(R.string.preview_sample_title),
+                        getString(R.string.preview_sample_artist)));
+        LinearLayout.LayoutParams actionBtnLp2 = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        actionBtnLp2.rightMargin = (int) (6 * dp);
+        actionRow.addView(previewBtn, actionBtnLp2);
+
         Button saveBtn = button(getString(R.string.btn_save_settings), v -> {
             SecureSettingsStore.setPlayerTarget(this, targets[playerSpinner.getSelectedItemPosition()]);
             SecureSettingsStore.setOverlayMode(this, modes[overlaySpinner.getSelectedItemPosition()]);
@@ -217,8 +310,8 @@ public class SettingsActivity extends Activity {
             SecureSettingsStore.setAaAnnounceTrackEnabled(this, cbAnnounce.isChecked());
             SecureSettingsStore.setFallbackLyricsProvidersEnabled(this, cbFallbackLyrics.isChecked());
             SecureSettingsStore.setCommentTracklistEnabled(this, cbCommentTracklist.isChecked());
-            SecureSettingsStore.setTtsSpeechRate(this, parseFloatOrDefault(ttsRateInput.getText().toString(), 1.0f));
-            SecureSettingsStore.setTtsPitch(this, parseFloatOrDefault(ttsPitchInput.getText().toString(), 1.0f));
+            SecureSettingsStore.setTtsSpeechRate(this, progressToValue(speedSeek.getProgress()));
+            SecureSettingsStore.setTtsPitch(this, progressToValue(pitchSeek.getProgress()));
             SecureSettingsStore.setYouTubeApiKey(this, ytKeyInput.getText().toString());
             SecureSettingsStore.setLlmProvider(this, providers[llmSpinner.getSelectedItemPosition()]);
             SecureSettingsStore.setLlmApiKey(this, llmKeyInput.getText().toString());
@@ -227,19 +320,12 @@ public class SettingsActivity extends Activity {
             refreshCommentTracklistHint();
             Toast.makeText(this, getString(R.string.toast_saved_encrypted), Toast.LENGTH_SHORT).show();
         });
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        btnLp.topMargin = (int) (10 * dp);
-        root.addView(saveBtn, btnLp);
+        saveBtn.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(37, 99, 235)));
+        LinearLayout.LayoutParams actionBtnLp3 = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        actionRow.addView(saveBtn, actionBtnLp3);
 
-        Button previewBtn = button(getString(R.string.btn_preview_overlay), v ->
-                LyricsOverlayManager.show(this,
-                        getString(R.string.preview_sample_title),
-                        getString(R.string.preview_sample_artist)));
-        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        previewLp.topMargin = (int) (8 * dp);
-        root.addView(previewBtn, previewLp);
+        root.addView(actionRow, actionRowLp);
 
         setContentView(scroll);
         if (Build.VERSION.SDK_INT >= 30) {
@@ -490,11 +576,85 @@ public class SettingsActivity extends Activity {
         return b;
     }
 
-    private static float parseFloatOrDefault(String raw, float fallback) {
-        try {
-            return Float.parseFloat(raw.trim());
-        } catch (RuntimeException ignored) {
-            return fallback;
+    private String providerDisplayName(SecureSettingsStore.LlmProvider provider) {
+        return switch (provider) {
+            case NONE -> getString(R.string.llm_provider_none);
+            case OPENAI_COMPAT -> getString(R.string.llm_provider_openai_compat);
+            case GEMINI_REST -> getString(R.string.llm_provider_gemini_rest);
+        };
+    }
+
+    private String formatSpeedLabel(float rate) {
+        String level = rate < 0.9f
+                ? getString(R.string.voice_speed_slow)
+                : (rate > 1.1f ? getString(R.string.voice_speed_fast) : getString(R.string.voice_speed_normal));
+        return getString(R.string.label_voice_speed_fmt, level, rate);
+    }
+
+    private String formatPitchLabel(float pitch) {
+        String level = pitch < 0.9f
+                ? getString(R.string.voice_pitch_low)
+                : (pitch > 1.1f ? getString(R.string.voice_pitch_high) : getString(R.string.voice_pitch_normal));
+        return getString(R.string.label_voice_pitch_fmt, level, pitch);
+    }
+
+    private SeekBar voiceSeekBar(int initialProgress) {
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(VOICE_SEEK_MAX);
+        sb.setProgress(initialProgress);
+        sb.setProgressTintList(ColorStateList.valueOf(Color.rgb(56, 189, 248)));
+        sb.setThumbTintList(ColorStateList.valueOf(Color.rgb(125, 211, 252)));
+        return sb;
+    }
+
+    private LinearLayout scaleHintRow(String left, String center, String right) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView tvLeft = label(left, 11, Color.rgb(148, 163, 184));
+        tvLeft.setGravity(Gravity.START);
+        TextView tvCenter = label(center, 11, Color.rgb(148, 163, 184));
+        tvCenter.setGravity(Gravity.CENTER);
+        TextView tvRight = label(right, 11, Color.rgb(148, 163, 184));
+        tvRight.setGravity(Gravity.END);
+        row.addView(tvLeft, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(tvCenter, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(tvRight, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    private static int valueToProgress(float value) {
+        float clamped = Math.max(MIN_VOICE_VALUE, Math.min(MAX_VOICE_VALUE, value));
+        int progress = Math.round((clamped - MIN_VOICE_VALUE) / VOICE_STEP);
+        return Math.max(0, Math.min(VOICE_SEEK_MAX, progress));
+    }
+
+    private static float progressToValue(int progress) {
+        int clamped = Math.max(0, Math.min(VOICE_SEEK_MAX, progress));
+        return Math.round((MIN_VOICE_VALUE + clamped * VOICE_STEP) * 10f) / 10f;
+    }
+
+    private static final class SimpleSeekListener implements SeekBar.OnSeekBarChangeListener {
+        interface OnChange {
+            void onChanged(int progress);
+        }
+
+        private final OnChange onChange;
+
+        SimpleSeekListener(OnChange onChange) {
+            this.onChange = onChange;
+        }
+
+        @Override
+        public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+            onChange.onChanged(progress);
+        }
+
+        @Override
+        public void onStartTrackingTouch(SeekBar seekBar) {
+        }
+
+        @Override
+        public void onStopTrackingTouch(SeekBar seekBar) {
         }
     }
 }
