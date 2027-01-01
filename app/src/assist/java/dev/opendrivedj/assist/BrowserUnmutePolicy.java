@@ -8,6 +8,7 @@ import java.util.Locale;
  */
 public final class BrowserUnmutePolicy {
     public static final String BRAVE_PACKAGE = "com.brave.browser";
+    public static final long AUTO_OVERLAY_COOLDOWN_MS = 4500L;
     public static final String[] UNMUTE_LABELS = {
             "탭하여 음소거 해제",
             "tap to unmute",
@@ -48,5 +49,23 @@ public final class BrowserUnmutePolicy {
         int cx = left + w / 2;
         int cy = top + h / 2;
         return cx >= 0 && cx <= screenW && cy >= 0 && cy <= (int) (screenH * 0.72f);
+    }
+
+    /**
+     * Guards automatic lyrics overlay launch after a confirmed browser unmute event.
+     * Prevents duplicate opens, respects user auto-overlay toggle and overlay permission,
+     * and suppresses rapid re-triggers during the cooldown window.
+     */
+    public static boolean shouldTriggerAutoOverlay(
+            boolean autoOverlayEnabled,
+            boolean canDrawOverlays,
+            boolean alreadyShowing,
+            long nowMs,
+            long lastTriggerMs,
+            long cooldownMs) {
+        if (!autoOverlayEnabled || !canDrawOverlays || alreadyShowing) {
+            return false;
+        }
+        return lastTriggerMs <= 0L || (nowMs - lastTriggerMs) >= cooldownMs;
     }
 }

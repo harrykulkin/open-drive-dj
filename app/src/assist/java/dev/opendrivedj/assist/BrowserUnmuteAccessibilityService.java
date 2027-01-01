@@ -3,6 +3,7 @@ package dev.opendrivedj.assist;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Path;
 import android.graphics.Rect;
@@ -10,11 +11,19 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+
+import dev.opendrivedj.overlay.LyricsOverlayManager;
+import dev.opendrivedj.playback.ActiveTrackContext;
+import dev.opendrivedj.playback.MediaSessionInspector;
+import dev.opendrivedj.playback.PlaybackRouter;
+import dev.opendrivedj.playback.PlayerTarget;
+import dev.opendrivedj.settings.SecureSettingsStore;
 
 /**
  * Opt-in assist-flavor AccessibilityService scoped exclusively to {@code com.brave.browser}.
@@ -33,6 +42,7 @@ public class BrowserUnmuteAccessibilityService extends AccessibilityService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private long lastScanMs;
     private long lastClickMs;
+    private long lastOverlayTriggerMs;
     private long armUntilMs;
     private int armGen;
 
@@ -161,6 +171,33 @@ public class BrowserUnmuteAccessibilityService extends AccessibilityService {
                 return;
             }
         }
+        // Unmute pill disappeared after ACTION_CLICK; safe to show lyrics overlay now.
+        onUnmuteSucceeded();
+    }
+
+    private void onUnmuteSucceeded() {
+        BrowserUnmuteHook.notifyUnmuteSucceeded();
+        long now = SystemClock.elapsedRealtime();
+        Context app = getApplicationContext();
+        if (!BrowserUnmutePolicy.shouldTriggerAutoOverlay(
+                SecureSettingsStore.isAaAutoOverlayEnabled(app),
+                Settings.canDrawOverlays(app),
+                LyricsOverlayManager.isShowing(),
+                now,
+                lastOverlayTriggerMs,
+                BrowserUnmutePolicy.AUTO_OVERLAY_COOLDOWN_MS)) {
+            return;
+        }
+        lastOverlayTriggerMs = now;
+        PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
+        ActiveTrackContext cur = MediaSessionInspector.inspect(app, target);
+        String title = cur == null ? "" : cur.title;
+        String artist = cur == null ? "" : cur.artist;
+        String videoId = (cur != null && !cur.videoId.isEmpty())
+                ? cur.videoId
+                : PlaybackRouter.getLastLaunchedVideoId();
+        Log.i(TAG, "UNMUTE_AUTO_OVERLAY_SHOW");
+        LyricsOverlayManager.show(app, title, artist, videoId);
     }
 
     private void tapBounds(Rect r, int screenW, int screenH) {
@@ -176,6 +213,7 @@ public class BrowserUnmuteAccessibilityService extends AccessibilityService {
             @Override
             public void onCompleted(GestureDescription gestureDescription) {
                 Log.i(TAG, "UNMUTE_GESTURE_OK");
+                onUnmuteSucceeded();
             }
 
             @Override

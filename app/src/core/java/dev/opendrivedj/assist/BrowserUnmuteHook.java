@@ -18,4 +18,8 @@ public final class BrowserUnmuteHook {
     public static void arm(long windowMs) {
         // No-op in core flavor.
     }
+
+    public static void setOnUnmuteSuccessListener(Runnable listener) {
+        // No-op in core flavor.
+    }
 }
