@@ -1,13 +1,19 @@
 package dev.opendrivedj.settings;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -24,10 +30,20 @@ import dev.opendrivedj.playback.PlayerTarget;
 
 /**
  * Zero-dependency native Android settings UI for OpenDriveDJ.
- * Allows configuring BYOK API keys (stored encrypted via AndroidKeyStore AES-256-GCM),
- * player target, overlay mode (Mini/Fullscreen), and Android Auto options.
+ * Includes an onboarding permissions checklist (Notification Access, Overlay,
+ * RECORD_AUDIO, POST_NOTIFICATIONS, and optional assist accessibility status)
+ * plus BYOK API keys encrypted with AndroidKeyStore AES-256-GCM.
  */
 public class SettingsActivity extends Activity {
+    private static final int REQ_RECORD_AUDIO = 101;
+    private static final int REQ_POST_NOTIFICATIONS = 102;
+
+    private TextView badgeNotifAccess;
+    private TextView badgeOverlay;
+    private TextView badgeMic;
+    private TextView badgePostNotif;
+    private TextView badgeAssist;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -42,9 +58,34 @@ public class SettingsActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
 
-        TextView title = label("OpenDriveDJ Settings", 22, Color.WHITE);
-        root.addView(title);
+        root.addView(label("OpenDriveDJ Settings", 22, Color.WHITE));
         root.addView(label("BYOK keys are encrypted locally with AndroidKeyStore AES-256-GCM.", 12, Color.rgb(148, 163, 184)));
+
+        // Onboarding Permissions Checklist Card
+        root.addView(section("Permissions Checklist"));
+        LinearLayout permCard = new LinearLayout(this);
+        permCard.setOrientation(LinearLayout.VERTICAL);
+        permCard.setPadding((int) (12 * dp), (int) (10 * dp), (int) (12 * dp), (int) (10 * dp));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(Color.rgb(18, 25, 42));
+        cardBg.setCornerRadius(14 * dp);
+        cardBg.setStroke((int) Math.max(1, dp), Color.rgb(45, 62, 95));
+        permCard.setBackground(cardBg);
+
+        badgeNotifAccess = addPermissionRow(permCard, "Notification Access (Media Sessions)", "Grant",
+                v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        badgeOverlay = addPermissionRow(permCard, "Overlay Permission (Lyrics)", "Grant",
+                v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName()))));
+        badgeMic = addPermissionRow(permCard, "Microphone (RECORD_AUDIO)", "Allow",
+                v -> requestMicPermission());
+        badgePostNotif = addPermissionRow(permCard, "Notifications (POST_NOTIFICATIONS)", "Allow",
+                v -> requestPostNotifPermission());
+        if (BrowserUnmuteHook.isFlavorSupported()) {
+            badgeAssist = addPermissionRow(permCard, "Browser Unmute Assist", "Open",
+                    v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        }
+        root.addView(permCard);
 
         // Player target
         root.addView(section("Player Target"));
@@ -127,22 +168,115 @@ public class SettingsActivity extends Activity {
         });
         root.addView(saveBtn);
 
-        root.addView(button("Grant Notification Access (Media Sessions)", v ->
-                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
-
-        root.addView(button("Grant Overlay Permission", v ->
-                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())))));
-
         root.addView(button("Preview Lyrics Overlay", v ->
                 LyricsOverlayManager.show(this, "Through the Night", "IU")));
 
-        if (BrowserUnmuteHook.isFlavorSupported()) {
-            root.addView(button("Configure Browser Unmute Assist", v ->
-                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-        }
-
         setContentView(scroll);
+        refreshPermissionBadges();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshPermissionBadges();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        refreshPermissionBadges();
+        if (requestCode == REQ_RECORD_AUDIO || requestCode == REQ_POST_NOTIFICATIONS) {
+            boolean granted = grantResults != null && grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Toast.makeText(this, granted ? "Permission granted" : "Permission denied", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void requestMicPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Microphone already granted", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+    }
+
+    private void requestPostNotifPermission() {
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(this, "Not required on Android < 13", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Notifications already granted", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_POST_NOTIFICATIONS);
+    }
+
+    private boolean isNotificationAccessEnabled() {
+        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return flat != null && flat.contains(getPackageName());
+    }
+
+    private void refreshPermissionBadges() {
+        setBadge(badgeNotifAccess, isNotificationAccessEnabled());
+        setBadge(badgeOverlay, Settings.canDrawOverlays(this));
+        setBadge(badgeMic, checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+        boolean postGranted = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        setBadge(badgePostNotif, postGranted);
+        if (badgeAssist != null) {
+            setBadge(badgeAssist, BrowserUnmuteHook.isAvailable());
+        }
+    }
+
+    private void setBadge(TextView tv, boolean granted) {
+        if (tv == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        tv.setText(granted ? "ON" : "OFF");
+        tv.setTextColor(Color.WHITE);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(granted ? Color.rgb(22, 163, 74) : Color.rgb(220, 38, 38));
+        bg.setCornerRadius(8 * dp);
+        tv.setBackground(bg);
+    }
+
+    private TextView addPermissionRow(
+            LinearLayout parent,
+            String title,
+            String actionLabel,
+            android.view.View.OnClickListener click) {
+        float dp = getResources().getDisplayMetrics().density;
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
+
+        TextView badge = new TextView(this);
+        badge.setText("OFF");
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding((int) (8 * dp), (int) (3 * dp), (int) (8 * dp), (int) (3 * dp));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                (int) (44 * dp), LinearLayout.LayoutParams.WRAP_CONTENT);
+        badgeLp.rightMargin = (int) (8 * dp);
+        row.addView(badge, badgeLp);
+
+        TextView tv = label(title, 13, Color.WHITE);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button b = new Button(this);
+        b.setText(actionLabel);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setMinHeight(0);
+        b.setMinimumHeight((int) (32 * dp));
+        b.setPadding((int) (10 * dp), (int) (2 * dp), (int) (10 * dp), (int) (2 * dp));
+        b.setOnClickListener(click);
+        row.addView(b);
+
+        parent.addView(row);
+        return badge;
     }
 
     private TextView label(String text, int sp, int color) {

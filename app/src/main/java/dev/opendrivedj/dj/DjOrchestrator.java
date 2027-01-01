@@ -3,6 +3,7 @@ package dev.opendrivedj.dj;
 import android.content.Context;
 
 import dev.opendrivedj.overlay.LyricsOverlayManager;
+import dev.opendrivedj.overlay.LyricsTracker;
 import dev.opendrivedj.playback.ActiveTrackContext;
 import dev.opendrivedj.playback.MediaSessionInspector;
 import dev.opendrivedj.playback.PlaybackRouter;
@@ -77,11 +78,18 @@ public final class DjOrchestrator {
                         query,
                         favs);
                 String searchTerm = (refined != null && !refined.isEmpty()) ? refined : query;
-                YouTubeApiClient.SearchResult res = YouTubeApiClient.searchTopMusicVideo(ytKey, searchTerm);
+                String channelId = null;
+                if (searchTerm.startsWith("@")) {
+                    int sp = searchTerm.indexOf(' ');
+                    String handle = sp > 0 ? searchTerm.substring(0, sp) : searchTerm;
+                    channelId = YouTubeApiClient.resolveChannelId(ytKey, handle);
+                }
+                YouTubeApiClient.SearchResult res = YouTubeApiClient.searchTopMusicVideo(ytKey, searchTerm, channelId);
                 if (res == null) {
                     return new Outcome("Could not find a matching track for " + query, true);
                 }
                 LocalTasteStore.recordPlay(app, searchTerm);
+                LyricsTracker.setActiveVideoId(res.videoId);
                 PlaybackRouter.playUrl(app, res.watchUrl, res.title, new PlaybackRouter.Callback() {
                     @Override
                     public void onLog(String message) {
@@ -90,8 +98,9 @@ public final class DjOrchestrator {
 
                     @Override
                     public void onPlaybackConfirmed(ActiveTrackContext track) {
+                        LyricsTracker.setActiveVideoId(track.videoId);
                         if (SecureSettingsStore.isAaAutoOverlayEnabled(app)) {
-                            LyricsOverlayManager.show(app, track.title, track.artist);
+                            LyricsOverlayManager.show(app, track.title, track.artist, track.videoId);
                         }
                     }
                 });

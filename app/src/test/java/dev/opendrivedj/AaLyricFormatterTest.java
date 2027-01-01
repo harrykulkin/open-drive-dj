@@ -1,6 +1,7 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.lyrics.AaLyricFormatter;
+import org.junit.Test;
 
 import static dev.opendrivedj.TestAssert.assertEquals;
 import static dev.opendrivedj.TestAssert.assertTrue;
@@ -8,6 +9,16 @@ import static dev.opendrivedj.TestAssert.assertTrue;
 public final class AaLyricFormatterTest {
     public static void runAll() {
         normalizesWhitespaceAndTruncatesCleanly();
+        fallsBackToArtistTitleWhenLyricEmpty();
+    }
+
+    @Test
+    public void testNormalizesWhitespaceAndTruncatesCleanly() {
+        normalizesWhitespaceAndTruncatesCleanly();
+    }
+
+    @Test
+    public void testFallsBackToArtistTitleWhenLyricEmpty() {
         fallsBackToArtistTitleWhenLyricEmpty();
     }
 

@@ -11,6 +11,7 @@ public final class ActiveTrackContext {
     public final long positionMs;
     public final boolean playing;
     public final long actions;
+    public final String videoId;
 
     public ActiveTrackContext(
             String packageName,
@@ -20,6 +21,18 @@ public final class ActiveTrackContext {
             long positionMs,
             boolean playing,
             long actions) {
+        this(packageName, title, artist, durationMs, positionMs, playing, actions, "");
+    }
+
+    public ActiveTrackContext(
+            String packageName,
+            String title,
+            String artist,
+            long durationMs,
+            long positionMs,
+            boolean playing,
+            long actions,
+            String videoId) {
         this.packageName = packageName == null ? "" : packageName;
         this.title = title == null ? "" : title.trim();
         this.artist = artist == null ? "" : artist.trim();
@@ -27,6 +40,11 @@ public final class ActiveTrackContext {
         this.positionMs = Math.max(0L, positionMs);
         this.playing = playing;
         this.actions = actions;
+        this.videoId = videoId == null ? "" : videoId.trim();
+    }
+
+    public ActiveTrackContext withVideoId(String newVideoId) {
+        return new ActiveTrackContext(packageName, title, artist, durationMs, positionMs, playing, actions, newVideoId);
     }
 
     public String trackKey() {

@@ -1,6 +1,7 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.auto.SkipPress;
+import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +9,10 @@ import java.util.List;
 import static dev.opendrivedj.TestAssert.assertEquals;
 
 public final class SkipPressTest {
+    @Test
+    public void testRunAll() {
+        runAll();
+    }
     private final List<String> got = new ArrayList<>();
     private final List<Object[]> timers = new ArrayList<>();
     private long now;

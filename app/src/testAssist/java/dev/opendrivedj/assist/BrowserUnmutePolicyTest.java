@@ -1,5 +1,7 @@
 package dev.opendrivedj.assist;
 
+import org.junit.Test;
+
 import static dev.opendrivedj.TestAssert.assertFalse;
 import static dev.opendrivedj.TestAssert.assertTrue;
 
@@ -8,6 +10,11 @@ import static dev.opendrivedj.TestAssert.assertTrue;
  * Kept under src/testAssist so core flavor tests have zero dependency on assist sources.
  */
 public final class BrowserUnmutePolicyTest {
+    @Test
+    public void testRunAll() {
+        runAll();
+    }
+
     public static void runAll() {
         assertTrue(BrowserUnmutePolicy.matchesUnmuteLabel("탭하여 음소거 해제", ""), "ko unmute pill");
         assertTrue(BrowserUnmutePolicy.matchesUnmuteLabel("", "Tap to unmute"), "en unmute pill");

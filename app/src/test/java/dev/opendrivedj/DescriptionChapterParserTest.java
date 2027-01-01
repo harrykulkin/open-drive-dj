@@ -1,6 +1,7 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.lyrics.DescriptionChapterParser;
+import org.junit.Test;
 
 import java.util.List;
 
@@ -11,6 +12,16 @@ import static dev.opendrivedj.TestAssert.assertTrue;
 public final class DescriptionChapterParserTest {
     public static void runAll() {
         parsesStandardAndBracketedChapters();
+        findsActiveChapterByPosition();
+    }
+
+    @Test
+    public void testParsesStandardAndBracketedChapters() {
+        parsesStandardAndBracketedChapters();
+    }
+
+    @Test
+    public void testFindsActiveChapterByPosition() {
         findsActiveChapterByPosition();
     }
 

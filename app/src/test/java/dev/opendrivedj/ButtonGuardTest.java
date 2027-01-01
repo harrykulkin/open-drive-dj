@@ -1,11 +1,17 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.auto.ButtonGuard;
+import org.junit.Test;
 
 import static dev.opendrivedj.TestAssert.assertFalse;
 import static dev.opendrivedj.TestAssert.assertTrue;
 
 public final class ButtonGuardTest {
+    @Test
+    public void testRunAll() {
+        runAll();
+    }
+
     public static void runAll() {
         assertTrue(new ButtonGuard().mayClaim(1_000L, false), "first claim allowed");
         assertFalse(new ButtonGuard().mayClaim(1_000L, true), "blocked during conversation");

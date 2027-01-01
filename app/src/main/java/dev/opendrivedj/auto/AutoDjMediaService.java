@@ -1,9 +1,11 @@
 package dev.opendrivedj.auto;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -24,6 +26,7 @@ import android.view.KeyEvent;
 import dev.opendrivedj.R;
 import dev.opendrivedj.dj.DjOrchestrator;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
+import dev.opendrivedj.overlay.LyricsTracker;
 import dev.opendrivedj.playback.PlaybackRouter;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
@@ -37,6 +40,9 @@ import java.util.concurrent.Executors;
 
 /**
  * Android Auto MediaBrowserService hosting the hands-free voice DJ MediaSession.
+ * Enforces strict voice state machine (IDLE -> LISTENING -> THINKING -> SPEAKING -> IDLE),
+ * separates exclusive recording focus from ducked speech focus, and handles Android 14+
+ * foreground service types (MEDIA_PLAYBACK / MICROPHONE).
  */
 public class AutoDjMediaService extends MediaBrowserService {
     public static final String ACTION_START_VOICE = "dev.opendrivedj.action.START_VOICE";
@@ -56,6 +62,13 @@ public class AutoDjMediaService extends MediaBrowserService {
             "com.android.bluetooth"
     ));
 
+    public enum VoiceState {
+        IDLE,
+        LISTENING,
+        THINKING,
+        SPEAKING
+    }
+
     private static volatile AutoDjMediaService live;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -65,8 +78,9 @@ public class AutoDjMediaService extends MediaBrowserService {
     private VoiceInputController voiceInput;
     private MediaSession session;
     private AudioManager audioManager;
-    private AudioFocusRequest focusRequest;
-    private volatile boolean voiceActive;
+    private AudioFocusRequest focusListening;
+    private AudioFocusRequest focusSpeaking;
+    private volatile VoiceState voiceState = VoiceState.IDLE;
     private volatile boolean carConnected;
 
     private final SkipPress skipPress = new SkipPress(new SkipPress.Out() {
@@ -98,13 +112,18 @@ public class AutoDjMediaService extends MediaBrowserService {
         AutoDjMediaService s = live;
         if (s == null || lyricLine == null || lyricLine.trim().isEmpty()) return;
         s.main.post(() -> {
-            if (s.session != null && !s.voiceActive && s.carConnected) {
+            if (s.session != null && s.voiceState == VoiceState.IDLE && s.carConnected) {
                 s.updateMetadata(
                         trackTitle == null || trackTitle.isEmpty() ? "OpenDriveDJ" : trackTitle,
                         lyricLine.trim(),
                         PlaybackState.STATE_PAUSED);
             }
         });
+    }
+
+    public static VoiceState getVoiceState() {
+        AutoDjMediaService s = live;
+        return s == null ? VoiceState.IDLE : s.voiceState;
     }
 
     @Override
@@ -119,11 +138,14 @@ public class AutoDjMediaService extends MediaBrowserService {
                 .setUsage(AudioAttributes.USAGE_ASSISTANT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build();
-        focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        focusListening = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                .setAudioAttributes(attrs)
+                .build();
+        focusSpeaking = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(attrs)
                 .build();
         tts.init(this, attrs);
-        tts.setOnDoneListener(id -> releaseFocusAndIdle());
+        tts.setOnDoneListener(id -> main.post(this::releaseFocusAndIdle));
 
         session = new MediaSession(this, "OpenDriveDJ");
         session.setCallback(new MediaSession.Callback() {
@@ -181,11 +203,15 @@ public class AutoDjMediaService extends MediaBrowserService {
         session.setActive(true);
         setSessionToken(session.getSessionToken());
         updateMetadata("OpenDriveDJ", "Ready for voice command", PlaybackState.STATE_PAUSED);
+
+        if (SecureSettingsStore.isAaLyricMirrorEnabled(this)) {
+            LyricsTracker.start(this, "", "");
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForegroundSafe();
+        startForegroundSafe(voiceState == VoiceState.LISTENING);
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
             stopVoiceSession();
@@ -203,6 +229,9 @@ public class AutoDjMediaService extends MediaBrowserService {
         if (clientPackageName != null && (ALLOWED_CLIENTS.contains(clientPackageName)
                 || clientPackageName.equals(getPackageName()))) {
             carConnected = "com.google.android.projection.gearhead".equals(clientPackageName);
+            if (carConnected && SecureSettingsStore.isAaLyricMirrorEnabled(this)) {
+                LyricsTracker.start(this, "", "");
+            }
             return new BrowserRoot(ROOT_ID, null);
         }
         return null;
@@ -230,34 +259,60 @@ public class AutoDjMediaService extends MediaBrowserService {
         result.sendResult(items);
     }
 
+    private boolean hasRecordAudioPermission() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private void startVoiceSession() {
-        if (voiceActive) {
+        if (voiceState != VoiceState.IDLE) {
+            return;
+        }
+        if (!hasRecordAudioPermission()) {
+            updateMetadata("OpenDriveDJ", "Microphone permission required", PlaybackState.STATE_PAUSED);
             return;
         }
         if (!buttonGuard.mayClaim(SystemClock.uptimeMillis(), false)) {
             return;
         }
         buttonGuard.claimed(SystemClock.uptimeMillis());
-        voiceActive = true;
-        startForegroundSafe();
+        voiceState = VoiceState.LISTENING;
+        startForegroundSafe(true);
         if (audioManager != null) {
-            audioManager.requestAudioFocus(focusRequest);
+            audioManager.requestAudioFocus(focusListening);
         }
         updateMetadata("OpenDriveDJ", "Listening...", PlaybackState.STATE_PLAYING);
         voiceInput.startListening(new VoiceInputController.Callback() {
             @Override
             public void onFinalText(String text) {
+                // VoiceInputController has already called SpeechRecognizer.destroy().
+                if (audioManager != null) {
+                    audioManager.abandonAudioFocusRequest(focusListening);
+                }
+                startForegroundSafe(false);
                 if (text == null || text.trim().isEmpty()) {
                     releaseFocusAndIdle();
                     return;
                 }
+                voiceState = VoiceState.THINKING;
+                updateMetadata("OpenDriveDJ", "Thinking...", PlaybackState.STATE_PLAYING);
                 worker.execute(() -> {
                     DjOrchestrator.Outcome outcome = DjOrchestrator.handleUtterance(AutoDjMediaService.this, text);
                     main.post(() -> {
-                        updateMetadata("OpenDriveDJ", outcome.spokenReply, PlaybackState.STATE_PLAYING);
+                        if (voiceState != VoiceState.THINKING) {
+                            return;
+                        }
                         if (SecureSettingsStore.isAaAnnounceTrackEnabled(AutoDjMediaService.this) && tts.isReady()) {
-                            tts.speak(outcome.spokenReply);
+                            voiceState = VoiceState.SPEAKING;
+                            if (audioManager != null) {
+                                audioManager.requestAudioFocus(focusSpeaking);
+                            }
+                            updateMetadata("OpenDriveDJ", outcome.spokenReply, PlaybackState.STATE_PLAYING);
+                            String id = tts.speak(outcome.spokenReply);
+                            if (id == null) {
+                                releaseFocusAndIdle();
+                            }
                         } else {
+                            updateMetadata("OpenDriveDJ", outcome.spokenReply, PlaybackState.STATE_PLAYING);
                             releaseFocusAndIdle();
                         }
                     });
@@ -278,9 +333,11 @@ public class AutoDjMediaService extends MediaBrowserService {
     }
 
     private void releaseFocusAndIdle() {
-        voiceActive = false;
+        voiceState = VoiceState.IDLE;
+        startForegroundSafe(false);
         if (audioManager != null) {
-            audioManager.abandonAudioFocusRequest(focusRequest);
+            audioManager.abandonAudioFocusRequest(focusListening);
+            audioManager.abandonAudioFocusRequest(focusSpeaking);
         }
         updateMetadata("OpenDriveDJ", "Ready for voice command", PlaybackState.STATE_PAUSED);
     }
@@ -303,15 +360,24 @@ public class AutoDjMediaService extends MediaBrowserService {
                 .build());
     }
 
-    private void startForegroundSafe() {
+    private void startForegroundSafe(boolean includeMicrophone) {
+        String contentText = includeMicrophone ? "Listening for voice command" : "Voice DJ ready";
         Notification n = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("OpenDriveDJ")
-                .setContentText("Voice DJ ready")
+                .setContentText(contentText)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
                 .build();
         if (Build.VERSION.SDK_INT >= 30) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            int fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+            if (includeMicrophone && hasRecordAudioPermission()) {
+                fgsType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            }
+            try {
+                startForeground(NOTIF_ID, n, fgsType);
+            } catch (SecurityException ignored) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            }
         } else {
             startForeground(NOTIF_ID, n);
         }

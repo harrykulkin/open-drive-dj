@@ -15,6 +15,8 @@ import java.util.Locale;
 
 /**
  * Android SpeechRecognizer controller wired with {@link SttEndpointPolicy} smart endpointing.
+ * Always destroys the underlying {@link SpeechRecognizer} before delivering final/error callbacks
+ * so TTS never overlaps with an active recognition session.
  */
 public final class VoiceInputController {
     public interface Callback {
@@ -50,12 +52,12 @@ public final class VoiceInputController {
     }
 
     public void startListening(Callback cb) {
+        stop();
         this.callback = cb;
         this.committed = false;
         this.lastPartial = "";
         this.speechStartMs = 0L;
         this.lastPartialChangeMs = 0L;
-        stop();
 
         if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
             if (cb != null) cb.onError(SpeechRecognizer.ERROR_AUDIO);
@@ -77,10 +79,13 @@ public final class VoiceInputController {
                 }, SttEndpointPolicy.POST_EOS_FINALIZE_TIMEOUT_MS);
             }
             @Override public void onError(int error) {
-                listening = false;
-                main.removeCallbacks(endpointTick);
-                if (!committed && callback != null) {
-                    callback.onError(error);
+                if (committed) return;
+                committed = true;
+                Callback cbRef = callback;
+                callback = null;
+                destroyRecognizer();
+                if (cbRef != null) {
+                    cbRef.onError(error);
                 }
             }
             @Override public void onResults(Bundle results) {
@@ -115,6 +120,16 @@ public final class VoiceInputController {
     private void commitText(String text) {
         if (committed) return;
         committed = true;
+        Callback cbRef = callback;
+        callback = null;
+        // Destroy recognizer completely BEFORE delivering text to avoid TTS audio overlap.
+        destroyRecognizer();
+        if (cbRef != null) {
+            cbRef.onFinalText(text == null ? "" : text.trim());
+        }
+    }
+
+    private void destroyRecognizer() {
         listening = false;
         main.removeCallbacks(endpointTick);
         if (recognizer != null) {
@@ -123,16 +138,11 @@ public final class VoiceInputController {
             } catch (RuntimeException ignored) {
                 // ignore
             }
-        }
-        if (callback != null) {
-            callback.onFinalText(text == null ? "" : text.trim());
-        }
-    }
-
-    public void stop() {
-        listening = false;
-        main.removeCallbacks(endpointTick);
-        if (recognizer != null) {
+            try {
+                recognizer.cancel();
+            } catch (RuntimeException ignored) {
+                // ignore
+            }
             try {
                 recognizer.destroy();
             } catch (RuntimeException ignored) {
@@ -140,5 +150,11 @@ public final class VoiceInputController {
             }
             recognizer = null;
         }
+    }
+
+    public void stop() {
+        committed = true;
+        callback = null;
+        destroyRecognizer();
     }
 }

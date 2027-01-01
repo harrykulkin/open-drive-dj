@@ -1,6 +1,7 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.dj.ChannelIdCache;
+import org.junit.Test;
 
 import static dev.opendrivedj.TestAssert.assertEquals;
 import static dev.opendrivedj.TestAssert.assertNull;
@@ -8,6 +9,16 @@ import static dev.opendrivedj.TestAssert.assertNull;
 public final class ChannelIdCacheTest {
     public static void runAll() {
         respects30DayTtlAndCaseInsensitivity();
+        evictsOldestWhenOverCapacity();
+    }
+
+    @Test
+    public void testRespects30DayTtlAndCaseInsensitivity() {
+        respects30DayTtlAndCaseInsensitivity();
+    }
+
+    @Test
+    public void testEvictsOldestWhenOverCapacity() {
         evictsOldestWhenOverCapacity();
     }
 

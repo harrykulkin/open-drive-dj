@@ -1,11 +1,17 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.auto.SttEndpointPolicy;
+import org.junit.Test;
 
 import static dev.opendrivedj.TestAssert.assertFalse;
 import static dev.opendrivedj.TestAssert.assertTrue;
 
 public final class SttEndpointPolicyTest {
+    @Test
+    public void testRunAll() {
+        runAll();
+    }
+
     public static void runAll() {
         assertTrue(SttEndpointPolicy.looksUnfinished("오늘 노래 추천해 주는데"), "ko unfinished");
         assertTrue(SttEndpointPolicy.looksUnfinished("play jazz and"), "en unfinished");

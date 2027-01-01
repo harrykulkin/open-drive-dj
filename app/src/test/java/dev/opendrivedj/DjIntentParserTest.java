@@ -1,12 +1,23 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.dj.DjIntentParser;
+import org.junit.Test;
 
 import static dev.opendrivedj.TestAssert.assertEquals;
 
 public final class DjIntentParserTest {
     public static void runAll() {
         parsesTransportAndKaraokeCommands();
+        extractsPlayQueriesInEnglishAndKorean();
+    }
+
+    @Test
+    public void testParsesTransportAndKaraokeCommands() {
+        parsesTransportAndKaraokeCommands();
+    }
+
+    @Test
+    public void testExtractsPlayQueriesInEnglishAndKorean() {
         extractsPlayQueriesInEnglishAndKorean();
     }
 

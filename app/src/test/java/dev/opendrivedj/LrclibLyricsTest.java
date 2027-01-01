@@ -1,6 +1,7 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.lyrics.LrclibLyrics;
+import org.junit.Test;
 
 import java.util.List;
 
@@ -12,6 +13,21 @@ public final class LrclibLyricsTest {
     public static void runAll() {
         normalizesYouTubeTitlesAndSyncsLrcLines();
         extractsNoisyLiveTitlesAndRanksBySimilarity();
+        cacheRespectsHitAndMissTtl();
+    }
+
+    @Test
+    public void testNormalizesYouTubeTitlesAndSyncsLrcLines() {
+        normalizesYouTubeTitlesAndSyncsLrcLines();
+    }
+
+    @Test
+    public void testExtractsNoisyLiveTitlesAndRanksBySimilarity() {
+        extractsNoisyLiveTitlesAndRanksBySimilarity();
+    }
+
+    @Test
+    public void testCacheRespectsHitAndMissTtl() {
         cacheRespectsHitAndMissTtl();
     }
 

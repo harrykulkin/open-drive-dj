@@ -40,6 +40,10 @@ public final class YouTubeApiClient {
     }
 
     public static SearchResult searchTopMusicVideo(String apiKey, String query) {
+        return searchTopMusicVideo(apiKey, query, null);
+    }
+
+    public static SearchResult searchTopMusicVideo(String apiKey, String query, String channelId) {
         if (apiKey == null || apiKey.trim().isEmpty() || query == null || query.trim().isEmpty()) {
             return null;
         }
@@ -47,6 +51,9 @@ public final class YouTubeApiClient {
             String url = SEARCH_URL
                     + "?part=snippet&type=video&videoCategoryId=10&maxResults=3"
                     + "&q=" + URLEncoder.encode(query.trim(), "UTF-8")
+                    + ((channelId != null && !channelId.trim().isEmpty())
+                        ? "&channelId=" + URLEncoder.encode(channelId.trim(), "UTF-8")
+                        : "")
                     + "&key=" + URLEncoder.encode(apiKey.trim(), "UTF-8");
             String body = httpGet(url);
             if (body == null) return null;

@@ -12,6 +12,7 @@ import android.os.Looper;
 import dev.opendrivedj.assist.BrowserUnmuteHook;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -20,9 +21,10 @@ import java.util.regex.Pattern;
  */
 public final class PlaybackRouter {
     private static final Pattern WATCH_URL = Pattern.compile(
-            "^https://www\\.youtube\\.com/watch\\?v=[A-Za-z0-9_-]{11}(&list=RD[A-Za-z0-9_-]{11})?(&autoplay=1)?$");
+            "^https://www\\.youtube\\.com/watch\\?v=([A-Za-z0-9_-]{11})(?:&list=RD[A-Za-z0-9_-]{11})?(?:&autoplay=1)?$");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static int generation;
+    private static volatile String lastLaunchedVideoId = "";
 
     public interface Callback {
         void onLog(String message);
@@ -36,11 +38,23 @@ public final class PlaybackRouter {
         return url != null && WATCH_URL.matcher(url).matches();
     }
 
+    public static String extractVideoId(String url) {
+        if (url == null) return "";
+        Matcher m = WATCH_URL.matcher(url);
+        return m.matches() ? m.group(1) : "";
+    }
+
+    public static String getLastLaunchedVideoId() {
+        return lastLaunchedVideoId;
+    }
+
     public static void playUrl(Context ctx, String url, String title, Callback cb) {
         if (!isAllowedWatchUrl(url)) {
             if (cb != null) cb.onLog("Skipped unsupported URL");
             return;
         }
+        String videoId = extractVideoId(url);
+        lastLaunchedVideoId = videoId;
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
         ActiveTrackContext before = MediaSessionInspector.inspect(app, target);
@@ -66,7 +80,7 @@ public final class PlaybackRouter {
         if (target == PlayerTarget.BRAVE && BrowserUnmuteHook.isAvailable()) {
             BrowserUnmuteHook.arm(12_000L);
         }
-        pollPlayback(app, target, gen, beforeTitle, 0, false, cb);
+        pollPlayback(app, target, gen, beforeTitle, videoId, 0, false, cb);
     }
 
     public static void setPlaying(Context ctx, boolean play) {
@@ -131,6 +145,7 @@ public final class PlaybackRouter {
             PlayerTarget target,
             int gen,
             String beforeTitle,
+            String videoId,
             int attempt,
             boolean sentPlay,
             Callback cb) {
@@ -142,7 +157,7 @@ public final class PlaybackRouter {
                 if (target == PlayerTarget.BRAVE && BrowserUnmuteHook.isAvailable()) {
                     BrowserUnmuteHook.arm(6_000L);
                 }
-                if (cb != null) cb.onPlaybackConfirmed(cur);
+                if (cb != null) cb.onPlaybackConfirmed(cur.withVideoId(videoId));
                 return;
             }
             boolean sent = sentPlay;
@@ -154,7 +169,7 @@ public final class PlaybackRouter {
                 sent = true;
             }
             if (attempt + 1 < 10) {
-                pollPlayback(app, target, gen, beforeTitle, attempt + 1, sent, cb);
+                pollPlayback(app, target, gen, beforeTitle, videoId, attempt + 1, sent, cb);
             }
         }, 2000L);
     }
