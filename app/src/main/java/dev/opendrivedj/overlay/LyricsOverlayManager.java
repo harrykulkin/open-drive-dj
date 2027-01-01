@@ -10,6 +10,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Toast;
 
 import dev.opendrivedj.playback.PlaybackRouter;
 import dev.opendrivedj.settings.SecureSettingsStore;
@@ -68,14 +69,14 @@ public final class LyricsOverlayManager {
             String videoId) {
         final Context app = ctx.getApplicationContext();
         MAIN.post(() -> {
+            if (!Settings.canDrawOverlays(app)) {
+                Toast.makeText(app, "Grant Overlay Permission first", Toast.LENGTH_SHORT).show();
+                return;
+            }
             overrideTitle = hintTitle == null ? "" : hintTitle.trim();
             overrideArtist = hintArtist == null ? "" : hintArtist.trim();
             LyricsTracker.setUiListener(UI_LISTENER);
             LyricsTracker.start(app, overrideTitle, overrideArtist, videoId);
-
-            if (!Settings.canDrawOverlays(app)) {
-                return;
-            }
             if (showing && currentMode != mode) {
                 detachView();
             }
