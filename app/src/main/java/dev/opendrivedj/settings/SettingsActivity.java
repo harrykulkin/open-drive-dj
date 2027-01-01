@@ -5,8 +5,11 @@ import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -15,6 +18,10 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -54,6 +61,17 @@ public class SettingsActivity extends Activity {
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.rgb(11, 15, 25));
+        scroll.setClipToPadding(false);
+        if (Build.VERSION.SDK_INT >= 30) {
+            scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return insets;
+            });
+        } else {
+            scroll.setFitsSystemWindows(true);
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -91,7 +109,6 @@ public class SettingsActivity extends Activity {
 
         // Player target
         root.addView(section("Player Target"));
-        Spinner playerSpinner = new Spinner(this);
         PlayerTarget[] targets = PlayerTarget.values();
         String[] targetNames = new String[targets.length];
         int selectedTarget = 0;
@@ -100,13 +117,11 @@ public class SettingsActivity extends Activity {
             targetNames[i] = targets[i].displayName;
             if (targets[i] == currentTarget) selectedTarget = i;
         }
-        playerSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, targetNames));
-        playerSpinner.setSelection(selectedTarget);
+        Spinner playerSpinner = darkSpinner(targetNames, selectedTarget);
         root.addView(playerSpinner);
 
         // Overlay mode
         root.addView(section("Lyrics Overlay Mode"));
-        Spinner overlaySpinner = new Spinner(this);
         SecureSettingsStore.OverlayMode[] modes = SecureSettingsStore.OverlayMode.values();
         String[] modeNames = new String[modes.length];
         int selectedMode = 0;
@@ -115,8 +130,7 @@ public class SettingsActivity extends Activity {
             modeNames[i] = modes[i].name();
             if (modes[i] == currentMode) selectedMode = i;
         }
-        overlaySpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, modeNames));
-        overlaySpinner.setSelection(selectedMode);
+        Spinner overlaySpinner = darkSpinner(modeNames, selectedMode);
         root.addView(overlaySpinner);
 
         // Android Auto options
@@ -141,11 +155,13 @@ public class SettingsActivity extends Activity {
 
         // TTS Voice Tuning (BYOK streaming TTS deferred to Phase 4)
         root.addView(section("TTS Voice Settings"));
+        root.addView(label("Speech rate (0.5 - 2.0, default 1.0)", 12, Color.rgb(203, 213, 225)));
         EditText ttsRateInput = plainInput("Speech rate (0.5 - 2.0, default 1.0)",
                 String.valueOf(SecureSettingsStore.getTtsSpeechRate(this)));
+        root.addView(ttsRateInput);
+        root.addView(label("Pitch (0.5 - 2.0, default 1.0)", 12, Color.rgb(203, 213, 225)));
         EditText ttsPitchInput = plainInput("Pitch (0.5 - 2.0, default 1.0)",
                 String.valueOf(SecureSettingsStore.getTtsPitch(this)));
-        root.addView(ttsRateInput);
         root.addView(ttsPitchInput);
         root.addView(label("BYOK streaming TTS (/audio/speech) is planned for Phase 4.", 11, Color.rgb(148, 163, 184)));
 
@@ -155,7 +171,6 @@ public class SettingsActivity extends Activity {
         root.addView(ytKeyInput);
 
         root.addView(section("LLM Provider (BYOK)"));
-        Spinner llmSpinner = new Spinner(this);
         SecureSettingsStore.LlmProvider[] providers = SecureSettingsStore.LlmProvider.values();
         String[] providerNames = new String[providers.length];
         int selectedProvider = 0;
@@ -164,8 +179,7 @@ public class SettingsActivity extends Activity {
             providerNames[i] = providers[i].name();
             if (providers[i] == currentProvider) selectedProvider = i;
         }
-        llmSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, providerNames));
-        llmSpinner.setSelection(selectedProvider);
+        Spinner llmSpinner = darkSpinner(providerNames, selectedProvider);
         root.addView(llmSpinner);
 
         EditText llmKeyInput = secretInput("Optional LLM API key", SecureSettingsStore.getLlmApiKey(this));
@@ -200,6 +214,16 @@ public class SettingsActivity extends Activity {
                 LyricsOverlayManager.show(this, "Through the Night", "IU")));
 
         setContentView(scroll);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(
+                        0,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+            scroll.requestApplyInsets();
+        }
         refreshPermissionBadges();
         refreshCommentTracklistHint();
     }
@@ -320,6 +344,8 @@ public class SettingsActivity extends Activity {
         Button b = new Button(this);
         b.setText(actionLabel);
         b.setAllCaps(false);
+        b.setTextColor(Color.rgb(241, 245, 249));
+        b.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(30, 41, 59)));
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         b.setMinHeight(0);
         b.setMinimumHeight((int) (32 * dp));
@@ -345,10 +371,56 @@ public class SettingsActivity extends Activity {
         return tv;
     }
 
+    private Spinner darkSpinner(String[] items, int selectedIndex) {
+        float dp = getResources().getDisplayMetrics().density;
+        Spinner spinner = new Spinner(this);
+        spinner.setPopupBackgroundDrawable(new ColorDrawable(Color.rgb(18, 25, 42)));
+        spinner.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(226, 232, 240)));
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View view = super.getView(position, convertView, parent);
+                if (view instanceof TextView tv) {
+                    tv.setTextColor(Color.rgb(241, 245, 249));
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    tv.setPadding((int) (8 * dp), (int) (10 * dp), (int) (28 * dp), (int) (10 * dp));
+                }
+                return view;
+            }
+
+            @Override
+            public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                View view = super.getDropDownView(position, convertView, parent);
+                if (view instanceof TextView tv) {
+                    tv.setTextColor(Color.rgb(241, 245, 249));
+                    tv.setBackgroundColor(Color.rgb(18, 25, 42));
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+                    tv.setPadding((int) (14 * dp), (int) (12 * dp), (int) (14 * dp), (int) (12 * dp));
+                }
+                return view;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        if (selectedIndex >= 0 && selectedIndex < items.length) {
+            spinner.setSelection(selectedIndex);
+        }
+        return spinner;
+    }
+
     private CheckBox checkbox(String text, boolean checked) {
         CheckBox cb = new CheckBox(this);
         cb.setText(text);
-        cb.setTextColor(Color.WHITE);
+        cb.setTextColor(Color.rgb(241, 245, 249));
+        cb.setButtonTintList(new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_checked},
+                        new int[]{-android.R.attr.state_checked}
+                },
+                new int[]{
+                        Color.rgb(56, 189, 248),
+                        Color.rgb(148, 163, 184)
+                }));
         cb.setChecked(checked);
         return cb;
     }
@@ -363,7 +435,16 @@ public class SettingsActivity extends Activity {
         EditText et = new EditText(this);
         et.setHint(hint);
         et.setHintTextColor(Color.rgb(100, 116, 139));
-        et.setTextColor(Color.WHITE);
+        et.setTextColor(Color.rgb(241, 245, 249));
+        et.setBackgroundTintList(new ColorStateList(
+                new int[][]{
+                        new int[]{android.R.attr.state_focused},
+                        new int[]{}
+                },
+                new int[]{
+                        Color.rgb(56, 189, 248),
+                        Color.rgb(100, 116, 139)
+                }));
         et.setText(value == null ? "" : value);
         et.setSingleLine(true);
         return et;
@@ -373,6 +454,8 @@ public class SettingsActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
+        b.setTextColor(Color.rgb(241, 245, 249));
+        b.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(30, 41, 59)));
         b.setOnClickListener(click);
         return b;
     }
