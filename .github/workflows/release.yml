@@ -26,15 +26,10 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" > /dev/null
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.11.1"
-
       - name: Build unsigned release APKs
         env:
           APP_VERSION_NAME: ${{ github.ref_name }}
-        run: gradle assembleCoreRelease assembleAssistRelease --no-daemon
+        run: ./gradlew assembleCoreRelease assembleAssistRelease --no-daemon
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4

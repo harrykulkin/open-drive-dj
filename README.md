@@ -19,7 +19,7 @@ app/src/main/java/dev/opendrivedj/
 ├── lyrics/     # LrclibLyrics, YouTubeMetaEnricher, DescriptionChapterParser, AaLyricFormatter
 ├── overlay/    # LyricsOverlayManager, FullscreenKaraokeView, MiniFloatingLyricBar
 ├── playback/   # MediaSessionBridgeService, MediaSessionInspector, PlaybackRouter, PlayerTarget, ActiveTrackContext
-├── dj/         # DjIntentParser, DjOrchestrator, YouTubeApiClient, ChannelIdCache, DjLlmClient, LocalTasteStore
+├── dj/         # DjIntentParser, DjOrchestrator, DjQueue, DjRemoteActivity, DjRemoteActionPlanner, YouTubeApiClient, ChannelIdCache, DjLlmClient, LocalTasteStore
 ├── auto/       # AutoDjMediaService, VoiceInputController, SttEndpointPolicy, SkipPress, ButtonGuard, MediaButtonWakeReceiver, TtsSpeaker
 └── settings/   # KeyStoreCipher, SecureSettingsStore, SettingsActivity
 
@@ -38,22 +38,8 @@ app/src/assist/java/dev/opendrivedj/assist/
 # Clean-repo gate
 bash scripts/check_clean_repo.sh
 
-# Pure JVM unit tests (with JDK 17)
-javac -d build/test-classes \
-  app/src/main/java/dev/opendrivedj/auto/SkipPress.java \
-  app/src/main/java/dev/opendrivedj/auto/ButtonGuard.java \
-  app/src/main/java/dev/opendrivedj/auto/SttEndpointPolicy.java \
-  app/src/main/java/dev/opendrivedj/lyrics/DescriptionChapterParser.java \
-  app/src/main/java/dev/opendrivedj/lyrics/AaLyricFormatter.java \
-  app/src/main/java/dev/opendrivedj/dj/DjIntentParser.java \
-  app/src/main/java/dev/opendrivedj/dj/ChannelIdCache.java \
-  app/src/main/java/dev/opendrivedj/lyrics/LrclibLyrics.java \
-  app/src/assist/java/dev/opendrivedj/assist/BrowserUnmutePolicy.java \
-  app/src/test/java/dev/opendrivedj/*.java
-java -cp build/test-classes dev.opendrivedj.OpenDriveDjTestRunner
-
-# Android Gradle build (when Gradle is installed)
-./gradlew assembleCoreDebug assembleAssistDebug testCoreDebugUnitTest
+# Unit tests and debug APKs for both flavors (requires JDK 17 + Android SDK API 35)
+./gradlew testCoreDebugUnitTest testAssistDebugUnitTest assembleCoreDebug assembleAssistDebug --no-daemon
 ```
 
 ## Permissions (`core` flavor)
