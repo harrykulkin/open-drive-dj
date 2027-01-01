@@ -7,6 +7,7 @@ import android.os.SystemClock;
 
 import dev.opendrivedj.auto.AutoDjMediaService;
 import dev.opendrivedj.lyrics.AaLyricFormatter;
+import dev.opendrivedj.lyrics.CommentTracklistParser;
 import dev.opendrivedj.lyrics.DescriptionChapterParser;
 import dev.opendrivedj.lyrics.LrclibFetcher;
 import dev.opendrivedj.lyrics.LrclibLyrics;
@@ -24,8 +25,9 @@ import java.util.concurrent.Executors;
 /**
  * Independent lyrics tracking controller decoupled from overlay UI views.
  * Keeps running for Android Auto subtitle mirroring even when the phone overlay is OFF.
- * Wires {@link YouTubeMetaEnricher#enrich} and {@link DescriptionChapterParser#chapterAt}
- * using the tracked {@link ActiveTrackContext#videoId}.
+ * Supports compilation chapter priority ([n/N]), opt-in comment tracklist parsing,
+ * 1-hour loop modulo sync ((반복)), cover original fallback ((원곡)),
+ * and opt-in fallback providers (NetEase / QQ).
  */
 public final class LyricsTracker {
     public interface UiListener {
@@ -48,6 +50,7 @@ public final class LyricsTracker {
     private static String enrichedVideoId = "";
     private static boolean enriching = false;
     private static YouTubeMetaEnricher.VideoMeta activeMeta = null;
+    private static List<DescriptionChapterParser.Chapter> optionalCommentChapters = null;
 
     private static String overrideTitle = "";
     private static String overrideArtist = "";
@@ -68,6 +71,17 @@ public final class LyricsTracker {
         uiListener = listener;
         if (listener != null) {
             emitStatus();
+        }
+    }
+
+    /** Optional hook to feed fetched comment texts for compilation tracklist parsing (default OFF). */
+    public static void setCommentCandidates(Context ctx, List<String> comments) {
+        if (ctx == null || !SecureSettingsStore.isCommentTracklistEnabled(ctx)) {
+            return;
+        }
+        List<DescriptionChapterParser.Chapter> parsed = CommentTracklistParser.parseBestFromComments(comments);
+        if (!parsed.isEmpty()) {
+            MAIN.post(() -> optionalCommentChapters = parsed);
         }
     }
 
@@ -101,6 +115,7 @@ public final class LyricsTracker {
             activeTrackKey = "";
             activeTrack = null;
             activeMeta = null;
+            optionalCommentChapters = null;
             enrichedVideoId = "";
             fetching = false;
             enriching = false;
@@ -116,6 +131,7 @@ public final class LyricsTracker {
             if (!vid.equals(activeVideoId)) {
                 activeVideoId = vid;
                 activeMeta = null;
+                optionalCommentChapters = null;
                 enrichedVideoId = "";
                 activeTrackKey = "";
             }
@@ -141,9 +157,11 @@ public final class LyricsTracker {
     private static void emitStatus() {
         String syncTag = activeTrack == null
                 ? (fetching ? "Searching lyrics..." : "Lyrics unavailable")
-                : (activeTrack.synced ? "Synced (LRCLIB)" : "Plain lyrics");
+                : (activeTrack.synced ? "Synced" : "Plain lyrics");
         String offTag = offsetMs == 0L ? "" : String.format(" · offset %+.1fs", offsetMs / 1000.0);
-        String badge = activeBadge == null ? "" : activeBadge;
+        String badge = LrclibLyrics.combineBadges(
+                activeBadge,
+                activeTrack == null ? "" : activeTrack.badge);
         UiListener l = uiListener;
         if (l != null) {
             l.onStatus(displayTitle, syncTag + offTag, badge);
@@ -193,7 +211,6 @@ public final class LyricsTracker {
                     if (l != null) {
                         l.onAutoHideRequested();
                     }
-                    // Keep AA tracker idle-polling slowly if mirroring is enabled.
                     if (SecureSettingsStore.isAaLyricMirrorEnabled(appCtx)) {
                         MAIN.postDelayed(this, 1000L);
                     } else {
@@ -205,7 +222,7 @@ public final class LyricsTracker {
                 pausedSinceMs = 0L;
             }
 
-            // Dead-code wiring: enrich videoId metadata once for chapters (1 quota unit, cached).
+            // Enrich videoId metadata once for chapters (1 quota unit, cached).
             String ytKey = SecureSettingsStore.getYouTubeApiKey(appCtx);
             if (!ytKey.isEmpty() && !vid.isEmpty() && !vid.equals(enrichedVideoId) && !enriching) {
                 enriching = true;
@@ -223,14 +240,25 @@ public final class LyricsTracker {
                 });
             }
 
-            // Resolve active chapter from description when available.
-            String chapterBadge = "";
+            // Compilation priority: resolve chapter tracklist before single-song matching.
+            boolean isCompilation = LrclibLyrics.isCompilationTitle(title);
+            List<DescriptionChapterParser.Chapter> chapters = null;
             if (activeMeta != null && !activeMeta.chapters.isEmpty()) {
+                chapters = activeMeta.chapters;
+            } else if (isCompilation && SecureSettingsStore.isCommentTracklistEnabled(appCtx)
+                    && optionalCommentChapters != null && !optionalCommentChapters.isEmpty()) {
+                chapters = optionalCommentChapters;
+            }
+
+            String chapterBadge = "";
+            long effectivePosForChapter = posMs;
+            if (chapters != null && !chapters.isEmpty()) {
                 DescriptionChapterParser.Chapter ch =
-                        DescriptionChapterParser.chapterAt(activeMeta.chapters, posMs);
+                        DescriptionChapterParser.chapterAt(chapters, effectivePosForChapter);
                 if (ch != null && !ch.label.isEmpty()) {
                     title = ch.label;
-                    chapterBadge = computeChapterBadge(activeMeta.chapters, ch);
+                    posMs = Math.max(0L, effectivePosForChapter - ch.startMs);
+                    chapterBadge = computeChapterBadge(chapters, ch);
                 }
             }
             activeBadge = chapterBadge;
@@ -252,8 +280,9 @@ public final class LyricsTracker {
                 final String fArtist = artist;
                 final long fDur = durationMs;
                 final String fKey = trackKey;
+                final boolean allowFallback = SecureSettingsStore.isFallbackLyricsProvidersEnabled(appCtx);
                 EXEC.execute(() -> {
-                    LrclibLyrics.Track fetched = LrclibFetcher.fetch(fTitle, fArtist, fDur);
+                    LrclibLyrics.Track fetched = LrclibFetcher.fetch(fTitle, fArtist, fDur, allowFallback);
                     MAIN.post(() -> {
                         if (!fKey.equals(activeTrackKey)) return;
                         fetching = false;
@@ -273,10 +302,13 @@ public final class LyricsTracker {
             }
 
             if (activeTrack != null && !activeTrack.lines.isEmpty()) {
-                LrclibLyrics.Window w = LrclibLyrics.windowAt(activeTrack.lines, posMs + offsetMs);
+                long syncedPos = LrclibLyrics.effectivePositionMs(
+                        posMs + offsetMs, activeTrack.durationMs, activeTrack.loopMode);
+                LrclibLyrics.Window w = LrclibLyrics.windowAt(activeTrack.lines, syncedPos);
+                String combinedBadge = LrclibLyrics.combineBadges(activeBadge, activeTrack.badge);
                 UiListener l = uiListener;
                 if (l != null) {
-                    l.onLyrics(w.prev, w.current, w.next, activeBadge);
+                    l.onLyrics(w.prev, w.current, w.next, combinedBadge);
                 }
                 long nowMs = SystemClock.elapsedRealtime();
                 if (SecureSettingsStore.isAaLyricMirrorEnabled(appCtx)

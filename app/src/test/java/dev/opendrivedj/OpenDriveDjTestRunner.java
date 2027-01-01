@@ -17,6 +17,10 @@ public final class OpenDriveDjTestRunner {
         suites.put("SkipPressTest", SkipPressTest::runAll);
         suites.put("ButtonGuardTest", ButtonGuardTest::runAll);
         suites.put("SttEndpointPolicyTest", SttEndpointPolicyTest::runAll);
+        suites.put("CommentTracklistParserTest", CommentTracklistParserTest::runAll);
+        suites.put("DjQueueTest", DjQueueTest::runAll);
+        suites.put("DjLlmClientPlanTest", DjLlmClientPlanTest::runAll);
+        suites.put("ZeroKeyAndTasteTest", ZeroKeyAndTasteTest::runAll);
 
         int passed = 0;
         int failed = 0;

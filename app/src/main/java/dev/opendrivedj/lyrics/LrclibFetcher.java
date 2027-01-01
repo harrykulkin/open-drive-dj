@@ -18,7 +18,8 @@ import java.util.Set;
 
 /**
  * Android-side LRCLIB HTTP fetcher backed by {@link LrclibLyrics}.
- * Uses Android's built-in {@code org.json} so runtime dependencies remain zero.
+ * Supports 1-hour loop stripping + modulo sync badge, cover/remake title-only original fallback,
+ * and opt-in NetEase/QQ fallback providers (default OFF).
  */
 public final class LrclibFetcher {
     private static final int TIMEOUT_MS = 5000;
@@ -27,13 +28,27 @@ public final class LrclibFetcher {
     }
 
     public static LrclibLyrics.Track fetch(String rawTitle, String rawArtist, long durationMs) {
-        LrclibLyrics.Extracted ext = LrclibLyrics.extractCandidates(rawTitle, rawArtist);
+        return fetch(rawTitle, rawArtist, durationMs, false);
+    }
+
+    public static LrclibLyrics.Track fetch(
+            String rawTitle,
+            String rawArtist,
+            long durationMs,
+            boolean allowFallbackProviders) {
+        boolean loopMode = LrclibLyrics.isLoopTitle(rawTitle);
+        String queryTitle = loopMode ? LrclibLyrics.stripLoopNoise(rawTitle) : rawTitle;
+        if (queryTitle == null || queryTitle.trim().isEmpty()) {
+            queryTitle = rawTitle;
+        }
+        LrclibLyrics.Extracted ext = LrclibLyrics.extractCandidates(queryTitle, rawArtist);
         if (ext.titles.isEmpty()) {
             return null;
         }
         String primaryTitle = ext.titles.get(0);
         String primaryArtist = ext.artists.isEmpty() ? "" : ext.artists.get(0);
-        String cacheKey = (primaryTitle + "|" + primaryArtist).toLowerCase(Locale.ROOT);
+        String cacheKey = (primaryTitle + "|" + primaryArtist + "|" + loopMode + "|" + allowFallbackProviders)
+                .toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
         if (LrclibLyrics.hasFreshEntry(cacheKey, now)) {
             return LrclibLyrics.getCached(cacheKey, now);
@@ -42,6 +57,7 @@ public final class LrclibFetcher {
         List<String> queryUrls = buildSearchUrls(ext);
         LrclibLyrics.Track best = null;
         double bestScore = -1.0;
+        boolean matchedOriginalFallback = false;
         Set<Long> seenIds = new HashSet<>();
 
         for (String url : queryUrls) {
@@ -57,10 +73,12 @@ public final class LrclibFetcher {
                     LrclibLyrics.Track tr = parseRecord(obj, primaryTitle, primaryArtist);
                     if (tr == null) continue;
                     double[] sc = LrclibLyrics.scoreCandidateDetailed(
-                            tr.title, tr.artist, tr.synced, obj.optDouble("duration", 0.0), ext, durationMs);
+                            tr.title, tr.artist, tr.synced, obj.optDouble("duration", 0.0), ext,
+                            loopMode ? 0L : durationMs);
                     if (sc[1] >= 0.45 && sc[0] > bestScore) {
                         bestScore = sc[0];
                         best = tr;
+                        matchedOriginalFallback = false;
                     }
                 }
             } catch (Exception ignored) {
@@ -73,8 +91,64 @@ public final class LrclibFetcher {
 
         double minScore = ext.artists.isEmpty() ? 0.62 : 0.55;
         LrclibLyrics.Track result = (best != null && bestScore >= minScore) ? best : null;
+
+        // Remake / cover original-lyrics fallback: retry title-only when artist+title fails.
+        if (result == null && !ext.artists.isEmpty() && !primaryTitle.isEmpty()) {
+            LrclibLyrics.Extracted titleOnly = new LrclibLyrics.Extracted(ext.titles, new ArrayList<>());
+            String fbUrl = buildTitleOnlyUrl(primaryTitle);
+            if (fbUrl != null) {
+                String body = httpGet(fbUrl);
+                if (body != null && body.startsWith("[")) {
+                    try {
+                        JSONArray arr = new JSONArray(body);
+                        double fbBestScore = -1.0;
+                        LrclibLyrics.Track fbBest = null;
+                        for (int i = 0; i < Math.min(arr.length(), 10); i++) {
+                            JSONObject obj = arr.optJSONObject(i);
+                            if (obj == null) continue;
+                            LrclibLyrics.Track tr = parseRecord(obj, primaryTitle, primaryArtist);
+                            if (tr == null) continue;
+                            double[] sc = LrclibLyrics.scoreCandidateDetailed(
+                                    tr.title, tr.artist, tr.synced, obj.optDouble("duration", 0.0), titleOnly, 0L);
+                            if (sc[1] >= 0.72 && sc[0] > fbBestScore) {
+                                fbBestScore = sc[0];
+                                fbBest = tr;
+                            }
+                        }
+                        if (fbBest != null && fbBestScore >= 0.68) {
+                            result = fbBest;
+                            matchedOriginalFallback = true;
+                        }
+                    } catch (Exception ignored) {
+                        // ignore
+                    }
+                }
+            }
+        }
+
+        // Opt-in fallback providers (NetEase / QQ), default OFF.
+        if (result == null && allowFallbackProviders) {
+            result = FallbackLyricsFetcher.fetch(primaryTitle, primaryArtist, loopMode ? 0L : durationMs);
+        }
+
+        if (result != null) {
+            String badge = LrclibLyrics.combineBadges(
+                    matchedOriginalFallback ? LrclibLyrics.BADGE_ORIGINAL : "",
+                    loopMode ? LrclibLyrics.BADGE_LOOP : "");
+            if (!badge.isEmpty() || loopMode) {
+                result = result.withBadgeAndLoop(badge, loopMode);
+            }
+        }
         LrclibLyrics.putCache(cacheKey, result, now);
         return result;
+    }
+
+    private static String buildTitleOnlyUrl(String title) {
+        try {
+            return LrclibLyrics.API_SEARCH + "?q=" + URLEncoder.encode(title, "UTF-8");
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static List<String> buildSearchUrls(LrclibLyrics.Extracted ext) {
@@ -113,14 +187,19 @@ public final class LrclibFetcher {
     private static LrclibLyrics.Track parseRecord(JSONObject obj, String fallbackTitle, String fallbackArtist) {
         String t = obj.optString("trackName", fallbackTitle);
         String a = obj.optString("artistName", fallbackArtist);
+        long durMs = Math.round(obj.optDouble("duration", 0.0) * 1000.0);
         String synced = obj.optString("syncedLyrics", "").trim();
         if (!synced.isEmpty()) {
             List<LrclibLyrics.Line> lines = LrclibLyrics.parseLrc(synced);
             if (!lines.isEmpty()) {
-                return new LrclibLyrics.Track(t, a, lines, true);
+                return new LrclibLyrics.Track(t, a, lines, true, durMs, "", false);
             }
         }
-        return LrclibLyrics.parsePlainLyrics(t, a, obj.optString("plainLyrics", ""));
+        LrclibLyrics.Track plain = LrclibLyrics.parsePlainLyrics(t, a, obj.optString("plainLyrics", ""));
+        if (plain != null) {
+            return new LrclibLyrics.Track(t, a, plain.lines, false, durMs, "", false);
+        }
+        return null;
     }
 
     private static String httpGet(String urlStr) {

@@ -11,17 +11,19 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 
+import dev.opendrivedj.playback.PlaybackRouter;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
 /**
  * Manages switching between {@link FullscreenKaraokeView} and {@link MiniFloatingLyricBar}.
- * Delegates tracking, fetching, chapter resolution, and AA subtitle mirroring to {@link LyricsTracker}
- * so AA mirroring continues even when the overlay is hidden/OFF.
+ * Persists Mini bar vertical drag Y offset (default 152dp) and delegates tracking/mirroring
+ * to {@link LyricsTracker} so AA mirroring continues even when the overlay is hidden/OFF.
  */
 public final class LyricsOverlayManager {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static WindowManager wm;
+    private static WindowManager.LayoutParams currentLp;
     private static View rootView;
     private static FullscreenKaraokeView fullView;
     private static MiniFloatingLyricBar miniView;
@@ -68,7 +70,6 @@ public final class LyricsOverlayManager {
         MAIN.post(() -> {
             overrideTitle = hintTitle == null ? "" : hintTitle.trim();
             overrideArtist = hintArtist == null ? "" : hintArtist.trim();
-            // Always keep tracker running for AA mirroring even if overlay permission is missing.
             LyricsTracker.setUiListener(UI_LISTENER);
             LyricsTracker.start(app, overrideTitle, overrideArtist, videoId);
 
@@ -98,14 +99,15 @@ public final class LyricsOverlayManager {
     private static final LyricsTracker.UiListener UI_LISTENER = new LyricsTracker.UiListener() {
         @Override
         public void onStatus(String displayTitle, String statusText, String chapterBadge) {
-            String header = (chapterBadge == null || chapterBadge.isEmpty())
-                    ? displayTitle
-                    : (chapterBadge + " " + displayTitle);
             if (fullView != null) {
+                String header = (chapterBadge == null || chapterBadge.isEmpty())
+                        ? displayTitle
+                        : (chapterBadge + " " + displayTitle);
                 fullView.setHeader(header, statusText);
             }
             if (miniView != null) {
-                miniView.setHeader(header);
+                miniView.setHeader(displayTitle);
+                miniView.setBadge(chapterBadge);
             }
         }
 
@@ -115,7 +117,8 @@ public final class LyricsOverlayManager {
                 fullView.setLyrics(prev, current, next);
             }
             if (miniView != null) {
-                miniView.setLyric(current);
+                miniView.setLyrics(current, next);
+                miniView.setBadge(badge);
             }
         }
 
@@ -136,18 +139,35 @@ public final class LyricsOverlayManager {
         rootView = null;
         fullView = null;
         miniView = null;
+        currentLp = null;
         showing = false;
     }
 
     private static void attachView(Context app, SecureSettingsStore.OverlayMode mode) {
         wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         if (wm == null) return;
+        float dp = app.getResources().getDisplayMetrics().density;
         int type = Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
         WindowManager.LayoutParams lp;
         if (mode == SecureSettingsStore.OverlayMode.MINI) {
             miniView = new MiniFloatingLyricBar(app, new MiniFloatingLyricBar.Listener() {
+                @Override
+                public void onPrev() {
+                    PlaybackRouter.skipOrQueueFallback(app, false, null);
+                }
+
+                @Override
+                public void onPlayPause() {
+                    PlaybackRouter.togglePlayPause(app);
+                }
+
+                @Override
+                public void onNext() {
+                    PlaybackRouter.skipOrQueueFallback(app, true, null);
+                }
+
                 @Override
                 public void onExpand() {
                     show(app, SecureSettingsStore.OverlayMode.FULLSCREEN, overrideTitle, overrideArtist);
@@ -156,6 +176,29 @@ public final class LyricsOverlayManager {
                 @Override
                 public void onClose() {
                     hide(app);
+                }
+
+                @Override
+                public void onDragDeltaY(int deltaPx) {
+                    if (currentLp != null && wm != null && rootView != null) {
+                        // Gravity.BOTTOM: dragging up (negative dy) increases bottom y offset.
+                        int minPx = (int) (24 * dp);
+                        int maxPx = (int) (600 * dp);
+                        currentLp.y = Math.max(minPx, Math.min(maxPx, currentLp.y - deltaPx));
+                        try {
+                            wm.updateViewLayout(rootView, currentLp);
+                        } catch (RuntimeException ignored) {
+                            // ignore
+                        }
+                    }
+                }
+
+                @Override
+                public void onDragEnd() {
+                    if (currentLp != null) {
+                        int yDp = Math.round(currentLp.y / dp);
+                        SecureSettingsStore.setMiniBarOffsetYDp(app, yDp);
+                    }
                 }
             });
             rootView = miniView;
@@ -167,7 +210,7 @@ public final class LyricsOverlayManager {
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.BOTTOM;
-            lp.y = (int) (36 * app.getResources().getDisplayMetrics().density);
+            lp.y = (int) (SecureSettingsStore.getMiniBarOffsetYDp(app) * dp);
         } else {
             fullView = new FullscreenKaraokeView(app, new FullscreenKaraokeView.Listener() {
                 @Override
@@ -202,9 +245,11 @@ public final class LyricsOverlayManager {
             lp.screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
         }
         try {
+            currentLp = lp;
             wm.addView(rootView, lp);
             showing = true;
         } catch (RuntimeException ignored) {
+            currentLp = null;
             showing = false;
         }
     }

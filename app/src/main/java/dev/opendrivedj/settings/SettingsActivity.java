@@ -126,6 +126,30 @@ public class SettingsActivity extends Activity {
         root.addView(cbAutoOverlay);
         root.addView(cbAnnounce);
 
+        // Opt-in Lyrics Providers (default OFF)
+        root.addView(section("Lyrics Providers (Opt-in, Default OFF)"));
+        CheckBox cbFallbackLyrics = checkbox("Fallback providers (NetEase / QQ)",
+                SecureSettingsStore.isFallbackLyricsProvidersEnabled(this));
+        CheckBox cbCommentTracklist = checkbox("Parse comment tracklists for compilations",
+                SecureSettingsStore.isCommentTracklistEnabled(this));
+        root.addView(cbFallbackLyrics);
+        root.addView(cbCommentTracklist);
+
+        // TTS Voice Tuning & Optional BYOK TTS Slot
+        root.addView(section("TTS Voice Settings"));
+        EditText ttsRateInput = plainInput("Speech rate (0.5 - 2.0, default 1.0)",
+                String.valueOf(SecureSettingsStore.getTtsSpeechRate(this)));
+        EditText ttsPitchInput = plainInput("Pitch (0.5 - 2.0, default 1.0)",
+                String.valueOf(SecureSettingsStore.getTtsPitch(this)));
+        EditText ttsEndpointInput = plainInput("Optional BYOK TTS endpoint (/audio/speech)",
+                SecureSettingsStore.getTtsByokEndpoint(this));
+        EditText ttsKeyInput = secretInput("Optional BYOK TTS API key",
+                SecureSettingsStore.getTtsByokApiKey(this));
+        root.addView(ttsRateInput);
+        root.addView(ttsPitchInput);
+        root.addView(ttsEndpointInput);
+        root.addView(ttsKeyInput);
+
         // BYOK Keys
         root.addView(section("YouTube Data API v3 Key (BYOK)"));
         EditText ytKeyInput = secretInput("Optional YouTube API key", SecureSettingsStore.getYouTubeApiKey(this));
@@ -159,6 +183,12 @@ public class SettingsActivity extends Activity {
             SecureSettingsStore.setAaLyricMirrorEnabled(this, cbMirror.isChecked());
             SecureSettingsStore.setAaAutoOverlayEnabled(this, cbAutoOverlay.isChecked());
             SecureSettingsStore.setAaAnnounceTrackEnabled(this, cbAnnounce.isChecked());
+            SecureSettingsStore.setFallbackLyricsProvidersEnabled(this, cbFallbackLyrics.isChecked());
+            SecureSettingsStore.setCommentTracklistEnabled(this, cbCommentTracklist.isChecked());
+            SecureSettingsStore.setTtsSpeechRate(this, parseFloatOrDefault(ttsRateInput.getText().toString(), 1.0f));
+            SecureSettingsStore.setTtsPitch(this, parseFloatOrDefault(ttsPitchInput.getText().toString(), 1.0f));
+            SecureSettingsStore.setTtsByokEndpoint(this, ttsEndpointInput.getText().toString());
+            SecureSettingsStore.setTtsByokApiKey(this, ttsKeyInput.getText().toString());
             SecureSettingsStore.setYouTubeApiKey(this, ytKeyInput.getText().toString());
             SecureSettingsStore.setLlmProvider(this, providers[llmSpinner.getSelectedItemPosition()]);
             SecureSettingsStore.setLlmApiKey(this, llmKeyInput.getText().toString());
@@ -323,5 +353,13 @@ public class SettingsActivity extends Activity {
         b.setAllCaps(false);
         b.setOnClickListener(click);
         return b;
+    }
+
+    private static float parseFloatOrDefault(String raw, float fallback) {
+        try {
+            return Float.parseFloat(raw.trim());
+        } catch (RuntimeException ignored) {
+            return fallback;
+        }
     }
 }

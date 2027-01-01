@@ -86,7 +86,7 @@ public class AutoDjMediaService extends MediaBrowserService {
     private final SkipPress skipPress = new SkipPress(new SkipPress.Out() {
         @Override
         public void shortPress(boolean next) {
-            if (!PlaybackRouter.skipIfPlaying(AutoDjMediaService.this, next)) {
+            if (!PlaybackRouter.skipOrQueueFallback(AutoDjMediaService.this, next, null)) {
                 startVoiceSession();
             }
         }
@@ -145,6 +145,8 @@ public class AutoDjMediaService extends MediaBrowserService {
                 .setAudioAttributes(attrs)
                 .build();
         tts.init(this, attrs);
+        tts.setSpeechRate(SecureSettingsStore.getTtsSpeechRate(this));
+        tts.setPitch(SecureSettingsStore.getTtsPitch(this));
         tts.setOnDoneListener(id -> main.post(this::releaseFocusAndIdle));
 
         session = new MediaSession(this, "OpenDriveDJ");
@@ -161,14 +163,14 @@ public class AutoDjMediaService extends MediaBrowserService {
 
             @Override
             public void onSkipToNext() {
-                if (!PlaybackRouter.skipIfPlaying(AutoDjMediaService.this, true)) {
+                if (!PlaybackRouter.skipOrQueueFallback(AutoDjMediaService.this, true, null)) {
                     startVoiceSession();
                 }
             }
 
             @Override
             public void onSkipToPrevious() {
-                PlaybackRouter.skipIfPlaying(AutoDjMediaService.this, false);
+                PlaybackRouter.skipOrQueueFallback(AutoDjMediaService.this, false, null);
             }
 
             @Override
@@ -306,6 +308,8 @@ public class AutoDjMediaService extends MediaBrowserService {
                             if (audioManager != null) {
                                 audioManager.requestAudioFocus(focusSpeaking);
                             }
+                            tts.setSpeechRate(SecureSettingsStore.getTtsSpeechRate(AutoDjMediaService.this));
+                            tts.setPitch(SecureSettingsStore.getTtsPitch(AutoDjMediaService.this));
                             updateMetadata("OpenDriveDJ", outcome.spokenReply, PlaybackState.STATE_PLAYING);
                             String id = tts.speak(outcome.spokenReply);
                             if (id == null) {

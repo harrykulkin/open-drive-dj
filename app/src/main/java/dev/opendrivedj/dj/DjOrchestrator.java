@@ -10,13 +10,19 @@ import dev.opendrivedj.playback.PlaybackRouter;
 import dev.opendrivedj.playback.PlayerTarget;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
- * Coordinates voice intent parsing, optional BYOK LLM query refinement,
- * YouTube search, playback routing, and karaoke overlay updates.
+ * Coordinates voice intent parsing, boilerplate taste substitution, Zero-Key search fallback,
+ * BYOK LLM structured JSON planning, {@link DjQueue} population, and playback routing.
  */
 public final class DjOrchestrator {
+    private static final Pattern BOILERPLATE_RE = Pattern.compile(
+            "(?i)^(?:trending\\s*music|top\\s*music\\s*playlist|music|song|songs|recommend(?:\\s*a\\s*song)?|"
+                    + "노래|음악|곡|추천곡|노래\\s*추천|음악\\s*추천|아무\\s*노래|신나는\\s*노래\\s*추천)$");
+
     public static final class Outcome {
         public final String spokenReply;
         public final boolean stopVoiceAfter;
@@ -30,6 +36,27 @@ public final class DjOrchestrator {
     private DjOrchestrator() {
     }
 
+    /** Returns true for generic boilerplate requests that should draw from {@link LocalTasteStore}. */
+    public static boolean isBoilerplateQuery(String query) {
+        if (query == null || query.trim().isEmpty()) {
+            return true;
+        }
+        return BOILERPLATE_RE.matcher(query.trim()).matches();
+    }
+
+    /** Picks a taste-based query from favorites when the user gives a boilerplate request. */
+    public static String resolveQueryWithTaste(String rawQuery, List<String> favorites) {
+        String q = rawQuery == null ? "" : rawQuery.trim();
+        if (isBoilerplateQuery(q) && favorites != null && !favorites.isEmpty()) {
+            for (String fav : favorites) {
+                if (fav != null && !fav.trim().isEmpty()) {
+                    return fav.trim();
+                }
+            }
+        }
+        return q.isEmpty() ? "top music playlist" : q;
+    }
+
     public static Outcome handleUtterance(Context ctx, String utterance) {
         Context app = ctx.getApplicationContext();
         DjIntentParser.Intent intent = DjIntentParser.parse(utterance);
@@ -40,12 +67,14 @@ public final class DjOrchestrator {
             case RESUME:
                 PlaybackRouter.setPlaying(app, true);
                 return new Outcome("Resuming playback.", true);
-            case NEXT:
-                PlaybackRouter.skipIfPlaying(app, true);
-                return new Outcome("Skipping to the next track.", true);
-            case PREV:
-                PlaybackRouter.skipIfPlaying(app, false);
-                return new Outcome("Going back.", true);
+            case NEXT: {
+                boolean ok = PlaybackRouter.skipOrQueueFallback(app, true, overlayCallback(app));
+                return new Outcome(ok ? "Skipping to the next track." : "No next track in queue.", true);
+            }
+            case PREV: {
+                boolean ok = PlaybackRouter.skipOrQueueFallback(app, false, overlayCallback(app));
+                return new Outcome(ok ? "Going back." : "No previous track.", true);
+            }
             case STOP_VOICE:
                 return new Outcome("Stopping voice mode.", true);
             case KARAOKE_OPEN:
@@ -64,50 +93,79 @@ public final class DjOrchestrator {
             }
             case PLAY_QUERY:
             case UNKNOWN: {
+                List<String> favs = LocalTasteStore.topFavorites(app, 5);
+                String baseQuery = intent.query.isEmpty() ? utterance : intent.query;
+                String query = resolveQueryWithTaste(baseQuery, favs);
+
+                // Zero-Key Onboarding: launch native search intent / YouTube search URL when no API key.
                 String ytKey = SecureSettingsStore.getYouTubeApiKey(app);
                 if (ytKey.isEmpty()) {
-                    return new Outcome("Add a YouTube API key in OpenDriveDJ Settings to search and play music.", true);
+                    boolean launched = PlaybackRouter.playSearchIntent(app, query);
+                    if (launched) {
+                        LocalTasteStore.recordPlay(app, query);
+                        return new Outcome("Searching " + query + " without an API key.", true);
+                    }
+                    return new Outcome("Could not open player search. Add a YouTube API key in Settings for auto-play.", true);
                 }
-                String query = intent.query.isEmpty() ? utterance : intent.query;
-                List<String> favs = LocalTasteStore.topFavorites(app, 5);
-                String refined = DjLlmClient.refineSearchQuery(
+
+                DjLlmClient.DjPlan plan = DjLlmClient.planFromUtterance(
                         SecureSettingsStore.getLlmProvider(app),
                         SecureSettingsStore.getLlmApiKey(app),
                         SecureSettingsStore.getLlmBaseUrl(app),
                         SecureSettingsStore.getLlmModel(app),
                         query,
                         favs);
-                String searchTerm = (refined != null && !refined.isEmpty()) ? refined : query;
-                String channelId = null;
-                if (searchTerm.startsWith("@")) {
+                String searchTerm = (plan != null && !plan.queries.isEmpty()) ? plan.queries.get(0) : query;
+                String handle = (plan != null && !plan.artistHandle.isEmpty()) ? plan.artistHandle : "";
+                if (handle.isEmpty() && searchTerm.startsWith("@")) {
                     int sp = searchTerm.indexOf(' ');
-                    String handle = sp > 0 ? searchTerm.substring(0, sp) : searchTerm;
-                    channelId = YouTubeApiClient.resolveChannelId(ytKey, handle);
+                    handle = sp > 0 ? searchTerm.substring(0, sp) : searchTerm;
                 }
-                YouTubeApiClient.SearchResult res = YouTubeApiClient.searchTopMusicVideo(ytKey, searchTerm, channelId);
-                if (res == null) {
+                String channelId = handle.isEmpty() ? null : YouTubeApiClient.resolveChannelId(ytKey, handle);
+
+                List<YouTubeApiClient.SearchResult> results = YouTubeApiClient.searchMusicVideos(
+                        ytKey, searchTerm, channelId, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                if (results.isEmpty()) {
                     return new Outcome("Could not find a matching track for " + query, true);
                 }
+                List<DjQueue.Item> queueItems = new ArrayList<>();
+                for (YouTubeApiClient.SearchResult r : results) {
+                    queueItems.add(r.toQueueItem());
+                }
+                DjQueue.shared().replaceWithFiltered(queueItems);
+                DjQueue.Item first = DjQueue.shared().next();
+                if (first == null) {
+                    YouTubeApiClient.SearchResult rawFirst = results.get(0);
+                    first = rawFirst.toQueueItem();
+                    DjQueue.shared().markPlayed(first);
+                }
                 LocalTasteStore.recordPlay(app, searchTerm);
-                LyricsTracker.setActiveVideoId(res.videoId);
-                PlaybackRouter.playUrl(app, res.watchUrl, res.title, new PlaybackRouter.Callback() {
-                    @Override
-                    public void onLog(String message) {
-                        // diagnostics hook
-                    }
-
-                    @Override
-                    public void onPlaybackConfirmed(ActiveTrackContext track) {
-                        LyricsTracker.setActiveVideoId(track.videoId);
-                        if (SecureSettingsStore.isAaAutoOverlayEnabled(app)) {
-                            LyricsOverlayManager.show(app, track.title, track.artist, track.videoId);
-                        }
-                    }
-                });
-                return new Outcome("Playing " + res.title, true);
+                LyricsTracker.setActiveVideoId(first.videoId);
+                PlaybackRouter.playUrl(app, first.watchUrl, first.title, overlayCallback(app));
+                String reply = (plan != null && !plan.spokenIntro.isEmpty())
+                        ? plan.spokenIntro
+                        : ("Playing " + first.title);
+                return new Outcome(reply, true);
             }
             default:
                 return new Outcome("Try asking to play a song, skip, or open lyrics.", true);
         }
+    }
+
+    private static PlaybackRouter.Callback overlayCallback(Context app) {
+        return new PlaybackRouter.Callback() {
+            @Override
+            public void onLog(String message) {
+                // diagnostics hook
+            }
+
+            @Override
+            public void onPlaybackConfirmed(ActiveTrackContext track) {
+                LyricsTracker.setActiveVideoId(track.videoId);
+                if (SecureSettingsStore.isAaAutoOverlayEnabled(app)) {
+                    LyricsOverlayManager.show(app, track.title, track.artist, track.videoId);
+                }
+            }
+        };
     }
 }

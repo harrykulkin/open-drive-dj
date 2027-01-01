@@ -21,6 +21,15 @@ public final class SecureSettingsStore {
     private static final String KEY_AA_LYRIC_MIRROR = "aa_lyric_mirror";
     private static final String KEY_AA_AUTO_OVERLAY = "aa_auto_overlay";
     private static final String KEY_AA_ANNOUNCE_TRACK = "aa_announce_track";
+    private static final String KEY_FALLBACK_LYRICS = "optin_fallback_lyrics_providers";
+    private static final String KEY_COMMENT_TRACKLIST = "optin_comment_tracklist";
+    private static final String KEY_MINIBAR_Y_DP = "minibar_offset_y_dp";
+    private static final String KEY_TTS_RATE = "tts_speech_rate";
+    private static final String KEY_TTS_PITCH = "tts_pitch";
+    private static final String KEY_TTS_BYOK_ENDPOINT = "tts_byok_endpoint";
+    private static final String KEY_TTS_BYOK_API = "enc_tts_byok_api_key";
+
+    public static final int DEFAULT_MINIBAR_OFFSET_Y_DP = 152;
 
     public enum OverlayMode {
         OFF,
@@ -141,5 +150,67 @@ public final class SecureSettingsStore {
 
     public static void setAaAnnounceTrackEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_AA_ANNOUNCE_TRACK, enabled).apply();
+    }
+
+    /** Opt-in fallback lyrics providers (NetEase / QQ). Default OFF for privacy. */
+    public static boolean isFallbackLyricsProvidersEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_FALLBACK_LYRICS, false);
+    }
+
+    public static void setFallbackLyricsProvidersEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_FALLBACK_LYRICS, enabled).apply();
+    }
+
+    /** Opt-in comment tracklist parser for compilation videos. Default OFF. */
+    public static boolean isCommentTracklistEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_COMMENT_TRACKLIST, false);
+    }
+
+    public static void setCommentTracklistEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_COMMENT_TRACKLIST, enabled).apply();
+    }
+
+    public static int getMiniBarOffsetYDp(Context ctx) {
+        return prefs(ctx).getInt(KEY_MINIBAR_Y_DP, DEFAULT_MINIBAR_OFFSET_Y_DP);
+    }
+
+    public static void setMiniBarOffsetYDp(Context ctx, int offsetYDp) {
+        int clamped = Math.max(24, Math.min(600, offsetYDp));
+        prefs(ctx).edit().putInt(KEY_MINIBAR_Y_DP, clamped).apply();
+    }
+
+    public static float getTtsSpeechRate(Context ctx) {
+        return prefs(ctx).getFloat(KEY_TTS_RATE, 1.0f);
+    }
+
+    public static void setTtsSpeechRate(Context ctx, float rate) {
+        float clamped = Math.max(0.5f, Math.min(2.0f, rate));
+        prefs(ctx).edit().putFloat(KEY_TTS_RATE, clamped).apply();
+    }
+
+    public static float getTtsPitch(Context ctx) {
+        return prefs(ctx).getFloat(KEY_TTS_PITCH, 1.0f);
+    }
+
+    public static void setTtsPitch(Context ctx, float pitch) {
+        float clamped = Math.max(0.5f, Math.min(2.0f, pitch));
+        prefs(ctx).edit().putFloat(KEY_TTS_PITCH, clamped).apply();
+    }
+
+    public static String getTtsByokEndpoint(Context ctx) {
+        return prefs(ctx).getString(KEY_TTS_BYOK_ENDPOINT, "");
+    }
+
+    public static void setTtsByokEndpoint(Context ctx, String endpoint) {
+        prefs(ctx).edit().putString(KEY_TTS_BYOK_ENDPOINT, endpoint == null ? "" : endpoint.trim()).apply();
+    }
+
+    public static String getTtsByokApiKey(Context ctx) {
+        return KeyStoreCipher.decrypt(prefs(ctx).getString(KEY_TTS_BYOK_API, ""));
+    }
+
+    public static void setTtsByokApiKey(Context ctx, String key) {
+        String enc = (key == null || key.trim().isEmpty()) ? "" : KeyStoreCipher.encrypt(key.trim());
+        prefs(ctx).edit().putString(KEY_TTS_BYOK_API, enc).apply();
     }
 }

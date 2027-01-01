@@ -1,5 +1,6 @@
 package dev.opendrivedj.playback;
 
+import android.app.SearchManager;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -8,23 +9,37 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 
 import dev.opendrivedj.assist.BrowserUnmuteHook;
+import dev.opendrivedj.dj.DjQueue;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Routes DJ playback commands (play/pause/resume/next/prev) to the configured {@link PlayerTarget}.
- * Only HTTPS YouTube watch URLs with an 11-character video ID are ever launched.
+ * Supports Zero-Key search intents, {@link DjQueue} next-track fallback (for Brave),
+ * and {@code relaunchLast} recovery.
  */
 public final class PlaybackRouter {
     private static final Pattern WATCH_URL = Pattern.compile(
             "^https://www\\.youtube\\.com/watch\\?v=([A-Za-z0-9_-]{11})(?:&list=RD[A-Za-z0-9_-]{11})?(?:&autoplay=1)?$");
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static Handler mainHandler;
     private static int generation;
     private static volatile String lastLaunchedVideoId = "";
+    private static volatile String lastLaunchedUrl = "";
+    private static volatile String lastLaunchedTitle = "";
+
+    private static synchronized Handler main() {
+        if (mainHandler == null) {
+            mainHandler = new Handler(Looper.getMainLooper());
+        }
+        return mainHandler;
+    }
 
     public interface Callback {
         void onLog(String message);
@@ -48,6 +63,74 @@ public final class PlaybackRouter {
         return lastLaunchedVideoId;
     }
 
+    public static String buildZeroKeySearchUrl(String query) {
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) return "";
+        try {
+            return "https://www.youtube.com/results?search_query="
+                    + URLEncoder.encode(q, StandardCharsets.UTF_8.name());
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    /** Zero-Key onboarding fallback: launches target player search intent without requiring an API key. */
+    public static boolean playSearchIntent(Context ctx, String query) {
+        if (ctx == null || query == null || query.trim().isEmpty()) {
+            return false;
+        }
+        Context app = ctx.getApplicationContext();
+        PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
+        String q = query.trim();
+
+        // Try native MEDIA_PLAY_FROM_SEARCH for dedicated music apps first.
+        if (target == PlayerTarget.YOUTUBE_MUSIC || target == PlayerTarget.SPOTIFY) {
+            try {
+                Intent mediaSearch = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH);
+                mediaSearch.putExtra(SearchManager.QUERY, q);
+                mediaSearch.putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*");
+                mediaSearch.setPackage(target.packageName);
+                mediaSearch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                app.startActivity(mediaSearch);
+                return true;
+            } catch (RuntimeException ignored) {
+                // Fall through to YouTube search URL
+            }
+        }
+
+        String url = buildZeroKeySearchUrl(q);
+        if (url.isEmpty()) {
+            return false;
+        }
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            if (target != PlayerTarget.ANY_ACTIVE && !target.packageName.isEmpty()) {
+                view.setPackage(target.packageName);
+            }
+            view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            app.startActivity(view);
+            return true;
+        } catch (RuntimeException ignored) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                app.startActivity(fallback);
+                return true;
+            } catch (RuntimeException e2) {
+                return false;
+            }
+        }
+    }
+
+    /** Relaunches the last played watch URL when a player fails to respond to transport skip/play. */
+    public static boolean relaunchLast(Context ctx, Callback cb) {
+        if (lastLaunchedUrl.isEmpty() || !isAllowedWatchUrl(lastLaunchedUrl)) {
+            return false;
+        }
+        playUrl(ctx, lastLaunchedUrl, lastLaunchedTitle, cb);
+        return true;
+    }
+
     public static void playUrl(Context ctx, String url, String title, Callback cb) {
         if (!isAllowedWatchUrl(url)) {
             if (cb != null) cb.onLog("Skipped unsupported URL");
@@ -55,6 +138,9 @@ public final class PlaybackRouter {
         }
         String videoId = extractVideoId(url);
         lastLaunchedVideoId = videoId;
+        lastLaunchedUrl = url;
+        lastLaunchedTitle = title == null ? "" : title;
+
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
         ActiveTrackContext before = MediaSessionInspector.inspect(app, target);
@@ -87,7 +173,34 @@ public final class PlaybackRouter {
         Context app = ctx.getApplicationContext();
         PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
         int gen = ++generation;
-        MAIN.postDelayed(() -> sendChecked(app, target, play, gen, 0), 800L);
+        main().postDelayed(() -> sendChecked(app, target, play, gen, 0), 800L);
+    }
+
+    public static void togglePlayPause(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
+        ActiveTrackContext cur = MediaSessionInspector.inspect(app, target);
+        boolean isPlaying = cur != null && cur.playing;
+        setPlaying(app, !isPlaying);
+    }
+
+    /**
+     * Attempts native MediaSession skip first; when unsupported (e.g. Brave browser),
+     * automatically falls back to {@link DjQueue} (next/previous) or {@link #relaunchLast}.
+     */
+    public static boolean skipOrQueueFallback(Context ctx, boolean forward, Callback cb) {
+        if (skipIfPlaying(ctx, forward)) {
+            return true;
+        }
+        DjQueue.Item queued = forward ? DjQueue.shared().next() : DjQueue.shared().previous();
+        if (queued != null) {
+            playUrl(ctx, queued.watchUrl, queued.title, cb);
+            return true;
+        }
+        if (forward) {
+            return relaunchLast(ctx, cb);
+        }
+        return false;
     }
 
     public static boolean skipIfPlaying(Context ctx, boolean forward) {
@@ -137,7 +250,7 @@ public final class PlaybackRouter {
         } catch (RuntimeException ignored) {
             return;
         }
-        MAIN.postDelayed(() -> sendChecked(app, target, play, gen, attempt + 1), 1000L);
+        main().postDelayed(() -> sendChecked(app, target, play, gen, attempt + 1), 1000L);
     }
 
     private static void pollPlayback(
@@ -149,7 +262,7 @@ public final class PlaybackRouter {
             int attempt,
             boolean sentPlay,
             Callback cb) {
-        MAIN.postDelayed(() -> {
+        main().postDelayed(() -> {
             if (gen != generation) return;
             ActiveTrackContext cur = MediaSessionInspector.inspect(app, target);
             boolean loaded = cur != null && cur.hasTitle() && !cur.title.equals(beforeTitle);

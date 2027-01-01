@@ -6,65 +6,160 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Compact floating lyric bar for portrait/split use without covering navigation or video controls.
+ * Upgraded compact floating lyric bar (T996/T999 parity):
+ * - 45% translucent dark background (0x730D111C) with subtle border
+ * - Vertical drag handle with persisted Y offset (default 152dp bottom margin)
+ * - 2-line display (current + next line) + badge chip ([n/N], (원곡), (반복))
+ * - Transport controls: ⏮ / ⏯ / ⏭ / ⤢ / ✕
  */
 public final class MiniFloatingLyricBar extends LinearLayout {
     public interface Listener {
+        void onPrev();
+        void onPlayPause();
+        void onNext();
         void onExpand();
         void onClose();
+        void onDragDeltaY(int deltaPx);
+        void onDragEnd();
     }
 
     private final TextView titleView;
-    private final TextView lyricView;
+    private final TextView badgeView;
+    private final TextView curLyricView;
+    private final TextView nextLyricView;
+    private float lastRawY;
+    private boolean dragging;
 
     public MiniFloatingLyricBar(Context ctx, Listener listener) {
         super(ctx);
         float dp = ctx.getResources().getDisplayMetrics().density;
-        setOrientation(HORIZONTAL);
-        setGravity(Gravity.CENTER_VERTICAL);
-        setPadding((int) (14 * dp), (int) (8 * dp), (int) (10 * dp), (int) (8 * dp));
+        setOrientation(VERTICAL);
+        setPadding((int) (12 * dp), (int) (8 * dp), (int) (10 * dp), (int) (8 * dp));
 
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(228, 12, 18, 32));
+        bg.setColor(0x730D111C); // 45% translucent dark slate
         bg.setCornerRadius(16 * dp);
-        bg.setStroke((int) Math.max(1, dp), Color.rgb(56, 78, 118));
+        bg.setStroke((int) Math.max(1, dp), 0x4D7CE7FF);
         setBackground(bg);
 
-        LinearLayout textCol = new LinearLayout(ctx);
-        textCol.setOrientation(VERTICAL);
+        // Top row: header + badge + drag affordance
+        LinearLayout topRow = new LinearLayout(ctx);
+        topRow.setOrientation(HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         titleView = new TextView(ctx);
-        titleView.setTextColor(Color.rgb(148, 163, 184));
+        titleView.setTextColor(Color.rgb(203, 213, 225));
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         titleView.setSingleLine(true);
+        topRow.addView(titleView, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
-        lyricView = new TextView(ctx);
-        lyricView.setTextColor(Color.rgb(124, 231, 255));
-        lyricView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        lyricView.setTypeface(Typeface.DEFAULT_BOLD);
-        lyricView.setSingleLine(true);
-        lyricView.setText("♪");
+        badgeView = new TextView(ctx);
+        badgeView.setTextColor(Color.rgb(253, 224, 71));
+        badgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        badgeView.setTypeface(Typeface.DEFAULT_BOLD);
+        badgeView.setPadding((int) (6 * dp), (int) (1 * dp), (int) (6 * dp), (int) (1 * dp));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setColor(0x55334155);
+        badgeBg.setCornerRadius(6 * dp);
+        badgeView.setBackground(badgeBg);
+        badgeView.setVisibility(GONE);
+        topRow.addView(badgeView);
 
-        textCol.addView(titleView);
-        textCol.addView(lyricView);
-        addView(textCol, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        TextView dragHint = new TextView(ctx);
+        dragHint.setText("≡");
+        dragHint.setTextColor(Color.rgb(148, 163, 184));
+        dragHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        dragHint.setPadding((int) (8 * dp), 0, (int) (4 * dp), 0);
+        topRow.addView(dragHint);
+        addView(topRow, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
-        addView(actionButton(ctx, "⤢", Color.rgb(30, 64, 175), v -> listener.onExpand()));
-        addView(actionButton(ctx, "✕", Color.rgb(153, 27, 27), v -> listener.onClose()));
+        // Middle: 2-line lyrics (current + next)
+        curLyricView = new TextView(ctx);
+        curLyricView.setTextColor(Color.rgb(124, 231, 255));
+        curLyricView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        curLyricView.setTypeface(Typeface.DEFAULT_BOLD);
+        curLyricView.setSingleLine(true);
+        curLyricView.setText("♪");
+        addView(curLyricView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        nextLyricView = new TextView(ctx);
+        nextLyricView.setTextColor(Color.rgb(203, 213, 225));
+        nextLyricView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        nextLyricView.setSingleLine(true);
+        nextLyricView.setText("");
+        addView(nextLyricView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        // Bottom row: transport controls
+        LinearLayout controls = new LinearLayout(ctx);
+        controls.setOrientation(HORIZONTAL);
+        controls.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LayoutParams ctrlLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        ctrlLp.topMargin = (int) (6 * dp);
+        controls.addView(actionButton(ctx, "⏮", 0x881E293B, v -> listener.onPrev()));
+        controls.addView(actionButton(ctx, "⏯", 0x881E293B, v -> listener.onPlayPause()));
+        controls.addView(actionButton(ctx, "⏭", 0x881E293B, v -> listener.onNext()));
+        controls.addView(actionButton(ctx, "⤢", 0xAA1E40AF, v -> listener.onExpand()));
+        controls.addView(actionButton(ctx, "✕", 0xAA991B1B, v -> listener.onClose()));
+        addView(controls, ctrlLp);
+
+        // Vertical drag support on the top header/lyrics area
+        View.OnTouchListener dragTouch = (v, ev) -> {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastRawY = ev.getRawY();
+                    dragging = true;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (dragging) {
+                        int dy = Math.round(ev.getRawY() - lastRawY);
+                        lastRawY = ev.getRawY();
+                        if (dy != 0) {
+                            listener.onDragDeltaY(dy);
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    listener.onDragEnd();
+                    return true;
+                default:
+                    return false;
+            }
+        };
+        topRow.setOnTouchListener(dragTouch);
+        curLyricView.setOnTouchListener(dragTouch);
+        nextLyricView.setOnTouchListener(dragTouch);
     }
 
     public void setHeader(String title) {
         titleView.setText(title == null ? "" : title);
     }
 
+    public void setBadge(String badge) {
+        if (badge == null || badge.trim().isEmpty()) {
+            badgeView.setText("");
+            badgeView.setVisibility(GONE);
+        } else {
+            badgeView.setText(badge.trim());
+            badgeView.setVisibility(VISIBLE);
+        }
+    }
+
+    public void setLyrics(String current, String next) {
+        curLyricView.setText(current == null || current.isEmpty() ? "♪" : current);
+        nextLyricView.setText(next == null ? "" : next);
+    }
+
     public void setLyric(String line) {
-        lyricView.setText(line == null || line.isEmpty() ? "♪" : line);
+        setLyrics(line, "");
     }
 
     private static Button actionButton(Context ctx, String label, int color, View.OnClickListener click) {
@@ -76,9 +171,9 @@ public final class MiniFloatingLyricBar extends LinearLayout {
         b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinHeight(0);
-        b.setMinimumWidth((int) (34 * dp));
-        b.setMinimumHeight((int) (34 * dp));
-        b.setPadding((int) (6 * dp), (int) (2 * dp), (int) (6 * dp), (int) (2 * dp));
+        b.setMinimumWidth((int) (36 * dp));
+        b.setMinimumHeight((int) (32 * dp));
+        b.setPadding((int) (8 * dp), (int) (2 * dp), (int) (8 * dp), (int) (2 * dp));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(10 * dp);

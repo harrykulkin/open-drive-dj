@@ -14,6 +14,8 @@ public final class LrclibLyricsTest {
         normalizesYouTubeTitlesAndSyncsLrcLines();
         extractsNoisyLiveTitlesAndRanksBySimilarity();
         cacheRespectsHitAndMissTtl();
+        detectsCompilationAndLoopWithModuloSync();
+        combinesBadgesWithoutDuplicates();
     }
 
     @Test
@@ -29,6 +31,40 @@ public final class LrclibLyricsTest {
     @Test
     public void testCacheRespectsHitAndMissTtl() {
         cacheRespectsHitAndMissTtl();
+    }
+
+    @Test
+    public void testDetectsCompilationAndLoopWithModuloSync() {
+        detectsCompilationAndLoopWithModuloSync();
+    }
+
+    @Test
+    public void testCombinesBadgesWithoutDuplicates() {
+        combinesBadgesWithoutDuplicates();
+    }
+
+    public static void detectsCompilationAndLoopWithModuloSync() {
+        assertTrue(LrclibLyrics.isCompilationTitle("아이유 히트곡 모음 Playlist"), "ko compilation");
+        assertTrue(LrclibLyrics.isCompilationTitle("데이식스 킬링보이스 라이브"), "killing voice");
+        assertTrue(LrclibLyrics.isCompilationTitle("90s Ballad Medley"), "medley");
+        assertFalse(LrclibLyrics.isCompilationTitle("IU - Through the Night [Official MV]"), "single mv");
+
+        assertTrue(LrclibLyrics.isLoopTitle("【1시간】 윤하 사건의 지평선 반복 듣기"), "ko 1h loop");
+        assertTrue(LrclibLyrics.isLoopTitle("Lo-fi Beats 1 Hour Loop"), "en loop");
+        assertFalse(LrclibLyrics.isLoopTitle("IU - Blueming"), "non-loop");
+
+        String stripped = LrclibLyrics.stripLoopNoise("【1시간 반복】 윤하 사건의 지평선 (1 hour loop)");
+        assertEquals("윤하 사건의 지평선", stripped, "loop noise stripped");
+
+        assertEquals(30_000L, LrclibLyrics.effectivePositionMs(270_000L, 240_000L, true), "modulo wrap");
+        assertEquals(270_000L, LrclibLyrics.effectivePositionMs(270_000L, 240_000L, false), "no wrap when off");
+        assertEquals(270_000L, LrclibLyrics.effectivePositionMs(270_000L, 0L, true), "no wrap when duration 0");
+    }
+
+    public static void combinesBadgesWithoutDuplicates() {
+        assertEquals("[2/8] (원곡) (반복)",
+                LrclibLyrics.combineBadges("[2/8]", LrclibLyrics.BADGE_ORIGINAL, LrclibLyrics.BADGE_LOOP, "(원곡)"),
+                "badges merged cleanly");
     }
 
     public static void normalizesYouTubeTitlesAndSyncsLrcLines() {

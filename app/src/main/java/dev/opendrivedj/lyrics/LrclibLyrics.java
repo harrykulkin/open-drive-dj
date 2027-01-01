@@ -13,11 +13,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Pure-JVM LRCLIB synced lyrics parser, noisy YouTube title normalizer, and fuzzy candidate ranker.
+ * Pure-JVM LRCLIB synced lyrics parser, noisy YouTube title normalizer, fuzzy candidate ranker,
+ * compilation/1-hour loop detectors, and effective modulo-sync timestamp helper.
  * Strictly ephemeral in-memory cache (never persists lyrics to disk, SQLite, or logs).
- *
- * <p>Network fetching is handled by {@link LrclibFetcher} (or via any caller-supplied HTTP getter)
- * so this class has zero Android/org.json dependencies and is directly testable on a plain JVM.
  */
 public final class LrclibLyrics {
     public static final String API_SEARCH = "https://lrclib.net/api/search";
@@ -25,6 +23,19 @@ public final class LrclibLyrics {
     private static final int CACHE_MAX = 32;
     private static final long HIT_TTL_MS = 5 * 60_000L;
     private static final long MISS_TTL_MS = 30_000L;
+
+    public static final String BADGE_ORIGINAL = "(원곡)";
+    public static final String BADGE_LOOP = "(반복)";
+
+    private static final Pattern COMPILATION_RE = Pattern.compile(
+            "(?i)(?:모음|킬링\\s*보이스|killing\\s*voice|플레이\\s*리스트|playlist|메들리|medley|"
+                    + "전곡|연속\\s*듣기|명곡\\s*모음|노래\\s*모음|best\\s*songs|non\\s*stop|논스톱|all\\s*songs)");
+    private static final Pattern LOOP_RE = Pattern.compile(
+            "(?i)(?:\\d+\\s*시간|\\d+\\s*hours?|1\\s*hr|반복|loop|repeat|한곡\\s*반복|무한\\s*반복)");
+    private static final Pattern LOOP_NOISE_STRIP = Pattern.compile(
+            "(?i)(?:【[^】]*】|\\[[^\\]]*(?:시간|hour|반복|loop|repeat|가사|lyric)[^\\]]*\\]|"
+                    + "\\([^)]*(?:시간|hour|반복|loop|repeat)[^)]*\\)|"
+                    + "\\d+\\s*시간|\\d+\\s*hours?|1\\s*hr|한곡\\s*반복|무한\\s*반복|반복|loop|repeat)");
 
     private static final Pattern LRC_TAG = Pattern.compile("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]");
     private static final Pattern YT_SUFFIX = Pattern.compile("(?i)\\s*[-|•·]\\s*YouTube(?:\\s+Music)?\\s*$");
@@ -46,7 +57,7 @@ public final class LrclibLyrics {
                     + "teaser|티저|full|풀버전|sub|eng|han|rom|color\\s*coded|killing\\s*voice|킬링보이스|"
                     + "스케치북|시즌즈|잇츠라이브|it'?s\\s*live|리무진서비스|비긴어게인|begin\\s*again|"
                     + "불후의\\s*명곡|복면가왕|딩고|dingo|원더케이|1thek|"
-                    + "mr|inst|노래방|1시간|feat\\.?|ft\\.?|prod\\.?|^\\d{4,8}$|^\\d{2,4}[.\\-/]\\d{1,2}[.\\-/]\\d{1,2}$)");
+                    + "mr|inst|노래방|1시간|반복|loop|feat\\.?|ft\\.?|prod\\.?|^\\d{4,8}$|^\\d{2,4}[.\\-/]\\d{1,2}[.\\-/]\\d{1,2}$)");
     private static final Pattern INLINE_NOISE = Pattern.compile(
             "(?i)(?:"
                     + "\\s*@\\s*[^|\\-/]+|"
@@ -54,11 +65,11 @@ public final class LrclibLyrics {
                     + "(?:^|\\s)(?:official\\s*(?:music\\s*|lyric\\s*|audio\\s*)?(?:video|mv|audio)?|music\\s*video|lyric\\s*video|m/v|mv|lyrics?|"
                     + "band\\s*live|live\\s*(?:clip|session|performance|video|ver\\.?)?|live|acoustic|unplugged|concert|encore|stage|fancam|"
                     + "performance|visualizer|clip|teaser|audio|4k|uhd|hd|1080p|60fps|topic|vevo|eng\\s*sub|sub|full\\s*ver\\.?|ver\\.?\\s*\\d*|version|"
-                    + "killing\\s*voice|it'?s\\s*live|begin\\s*again|cover(?:ed)?\\s*by\\s*\\S+|cover|"
+                    + "killing\\s*voice|it'?s\\s*live|begin\\s*again|cover(?:ed)?\\s*by\\s*\\S+|cover|loop|repeat|"
                     + "공식\\s*뮤비|뮤직비디오|뮤비|오피셜|가사|자막|번역|해석|발음|고음질|풀버전|원곡|음원|"
                     + "밴드\\s*라이브|라이브\\s*클립|라이브\\s*실황|라이브|실황|콘서트|공연|무대|직캠|앵콜|커버|어쿠스틱|노래방|"
                     + "킬링보이스|스케치북|더\\s*시즌즈|잇츠라이브|리무진서비스|비긴어게인|불후의\\s*명곡|복면가왕|"
-                    + "열린음악회|음악중심|인기가요|뮤직뱅크|엠카운트다운|딩고|원더케이|1시간|모음|영상)(?=$|\\s|[/|·,])|"
+                    + "열린음악회|음악중심|인기가요|뮤직뱅크|엠카운트다운|딩고|원더케이|\\d+시간|반복|모음|영상)(?=$|\\s|[/|·,])|"
                     + "(?:^|\\s)(?:feat\\.?|ft\\.?|prod\\.?)\\s+.*$|"
                     + "(?:^|\\s)(?:19|20)\\d{2}(?:[.\\-/]?\\d{2}[.\\-/]?\\d{2})?(?=$|\\s)"
                     + ")");
@@ -88,12 +99,33 @@ public final class LrclibLyrics {
         public final String artist;
         public final List<Line> lines;
         public final boolean synced;
+        public final long durationMs;
+        public final String badge;
+        public final boolean loopMode;
 
         public Track(String title, String artist, List<Line> lines, boolean synced) {
+            this(title, artist, lines, synced, 0L, "", false);
+        }
+
+        public Track(
+                String title,
+                String artist,
+                List<Line> lines,
+                boolean synced,
+                long durationMs,
+                String badge,
+                boolean loopMode) {
             this.title = title;
             this.artist = artist;
             this.lines = lines;
             this.synced = synced;
+            this.durationMs = Math.max(0L, durationMs);
+            this.badge = badge == null ? "" : badge;
+            this.loopMode = loopMode;
+        }
+
+        public Track withBadgeAndLoop(String newBadge, boolean newLoopMode) {
+            return new Track(title, artist, lines, synced, durationMs, newBadge, newLoopMode);
         }
     }
 
@@ -148,6 +180,51 @@ public final class LrclibLyrics {
             });
 
     private LrclibLyrics() {
+    }
+
+    /** Returns true when the video title looks like a compilation, killing voice, playlist, or medley. */
+    public static boolean isCompilationTitle(String rawTitle) {
+        if (rawTitle == null || rawTitle.trim().isEmpty()) return false;
+        return COMPILATION_RE.matcher(nfkc(rawTitle)).find();
+    }
+
+    /** Returns true when the video title looks like a 1-hour loop/repeat upload. */
+    public static boolean isLoopTitle(String rawTitle) {
+        if (rawTitle == null || rawTitle.trim().isEmpty()) return false;
+        String t = nfkc(rawTitle);
+        return LOOP_RE.matcher(t).find();
+    }
+
+    /** Strips loop markers such as 【...】, 1시간, 반복, loop so the base song can be matched. */
+    public static String stripLoopNoise(String rawTitle) {
+        if (rawTitle == null || rawTitle.trim().isEmpty()) return "";
+        String t = LOOP_NOISE_STRIP.matcher(nfkc(rawTitle)).replaceAll(" ");
+        t = t.replaceAll("\\s+", " ").trim();
+        return trimEdges(t);
+    }
+
+    /** Applies modulo sync for 1-hour loop uploads when a matched single-song duration is known. */
+    public static long effectivePositionMs(long posMs, long matchedDurationMs, boolean loopMode) {
+        long p = Math.max(0L, posMs);
+        if (loopMode && matchedDurationMs > 0L) {
+            return p % matchedDurationMs;
+        }
+        return p;
+    }
+
+    /** Merges multiple non-empty badge strings cleanly separated by space. */
+    public static String combineBadges(String... badges) {
+        StringBuilder sb = new StringBuilder();
+        if (badges != null) {
+            for (String b : badges) {
+                if (b == null || b.trim().isEmpty()) continue;
+                String clean = b.trim();
+                if (sb.indexOf(clean) >= 0) continue;
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(clean);
+            }
+        }
+        return sb.toString();
     }
 
     public static boolean isChannelNoise(String s) {

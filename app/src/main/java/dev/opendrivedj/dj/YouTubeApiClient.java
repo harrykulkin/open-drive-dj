@@ -10,15 +10,19 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Minimal BYOK YouTube Data API v3 client using Android built-in {@code org.json}.
- * Zero external dependencies.
+ * Zero external dependencies. Requests up to 8 music results for {@link DjQueue} filtering.
  */
 public final class YouTubeApiClient {
     private static final String SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
     private static final String CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels";
     private static final int TIMEOUT_MS = 6000;
+    public static final int DEFAULT_MAX_RESULTS = 8;
 
     private static final ChannelIdCache CHANNEL_CACHE = new ChannelIdCache();
 
@@ -34,6 +38,10 @@ public final class YouTubeApiClient {
             this.channelTitle = channelTitle;
             this.watchUrl = "https://www.youtube.com/watch?v=" + videoId + "&autoplay=1";
         }
+
+        public DjQueue.Item toQueueItem() {
+            return new DjQueue.Item(videoId, title, channelTitle);
+        }
     }
 
     private YouTubeApiClient() {
@@ -44,36 +52,56 @@ public final class YouTubeApiClient {
     }
 
     public static SearchResult searchTopMusicVideo(String apiKey, String query, String channelId) {
-        if (apiKey == null || apiKey.trim().isEmpty() || query == null || query.trim().isEmpty()) {
-            return null;
+        List<SearchResult> results = searchMusicVideos(apiKey, query, channelId, DEFAULT_MAX_RESULTS);
+        for (SearchResult r : results) {
+            if (!DjQueue.isFilteredOut(r.title)) {
+                return r;
+            }
         }
+        return results.isEmpty() ? null : results.get(0);
+    }
+
+    public static List<SearchResult> searchMusicVideos(
+            String apiKey,
+            String query,
+            String channelId,
+            int maxResults) {
+        if (apiKey == null || apiKey.trim().isEmpty() || query == null || query.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        int limit = Math.max(1, Math.min(25, maxResults));
+        List<SearchResult> out = new ArrayList<>();
         try {
             String url = SEARCH_URL
-                    + "?part=snippet&type=video&videoCategoryId=10&maxResults=3"
+                    + "?part=snippet&type=video&videoCategoryId=10&maxResults=" + limit
                     + "&q=" + URLEncoder.encode(query.trim(), "UTF-8")
                     + ((channelId != null && !channelId.trim().isEmpty())
                         ? "&channelId=" + URLEncoder.encode(channelId.trim(), "UTF-8")
                         : "")
                     + "&key=" + URLEncoder.encode(apiKey.trim(), "UTF-8");
             String body = httpGet(url);
-            if (body == null) return null;
+            if (body == null) return out;
             JSONObject root = new JSONObject(body);
             JSONArray items = root.optJSONArray("items");
-            if (items == null || items.length() == 0) return null;
-            JSONObject item = items.getJSONObject(0);
-            JSONObject idObj = item.optJSONObject("id");
-            JSONObject snippet = item.optJSONObject("snippet");
-            if (idObj == null || snippet == null) return null;
-            String videoId = idObj.optString("videoId", "");
-            if (videoId.length() != 11) return null;
-            return new SearchResult(
-                    videoId,
-                    snippet.optString("title", query),
-                    snippet.optString("channelTitle", "")
-            );
+            if (items == null) return out;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                JSONObject idObj = item.optJSONObject("id");
+                JSONObject snippet = item.optJSONObject("snippet");
+                if (idObj == null || snippet == null) continue;
+                String videoId = idObj.optString("videoId", "");
+                if (videoId.length() != 11) continue;
+                out.add(new SearchResult(
+                        videoId,
+                        snippet.optString("title", query),
+                        snippet.optString("channelTitle", "")
+                ));
+            }
         } catch (Exception ignored) {
-            return null;
+            return out;
         }
+        return out;
     }
 
     public static String resolveChannelId(String apiKey, String handle) {
