@@ -1,7 +1,6 @@
 package dev.opendrivedj;
 
 import dev.opendrivedj.auto.SttEndpointPolicy;
-import dev.opendrivedj.assist.BrowserUnmutePolicy;
 
 import static dev.opendrivedj.TestAssert.assertFalse;
 import static dev.opendrivedj.TestAssert.assertTrue;
@@ -22,13 +21,5 @@ public final class SttEndpointPolicyTest {
         assertFalse(SttEndpointPolicy.isMusicRequest("뉴스 틀어줘"), "news removed from OpenDriveDJ");
         assertTrue(SttEndpointPolicy.isKaraokeOpenRequest("show lyrics"), "karaoke open");
         assertTrue(SttEndpointPolicy.isKaraokeCloseRequest("가사 닫아줘"), "karaoke close");
-
-        // Assist flavor unmute policy guards
-        assertTrue(BrowserUnmutePolicy.matchesUnmuteLabel("탭하여 음소거 해제", ""), "ko unmute pill");
-        assertTrue(BrowserUnmutePolicy.matchesUnmuteLabel("", "Tap to unmute"), "en unmute pill");
-        assertFalse(BrowserUnmutePolicy.matchesUnmuteLabel("음소거", ""), "must never match mute");
-        assertFalse(BrowserUnmutePolicy.matchesUnmuteLabel("Mute", "Mute"), "must never match en mute");
-        assertTrue(BrowserUnmutePolicy.isValidUnmuteBounds(24, 180, 380, 270, 1080, 2340), "valid top-left pill");
-        assertFalse(BrowserUnmutePolicy.isValidUnmuteBounds(0, 0, 1080, 2340, 1080, 2340), "reject full-screen wrapper");
     }
 }

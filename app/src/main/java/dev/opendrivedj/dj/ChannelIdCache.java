@@ -34,7 +34,7 @@ public final class ChannelIdCache {
         this.ttlMs = Math.max(1L, ttlMs);
         this.map = new LinkedHashMap<String, Entry>(16, 0.75f, true) {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<String, Entry> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<String, ChannelIdCache.Entry> eldest) {
                 return size() > ChannelIdCache.this.maxEntries;
             }
         };

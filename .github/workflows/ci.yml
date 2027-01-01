@@ -34,8 +34,10 @@ jobs:
             app/src/main/java/dev/opendrivedj/dj/DjIntentParser.java \
             app/src/main/java/dev/opendrivedj/dj/ChannelIdCache.java \
             app/src/assist/java/dev/opendrivedj/assist/BrowserUnmutePolicy.java \
-            app/src/test/java/dev/opendrivedj/*.java
+            app/src/test/java/dev/opendrivedj/*.java \
+            app/src/testAssist/java/dev/opendrivedj/assist/*.java
           java -cp build/test-classes dev.opendrivedj.OpenDriveDjTestRunner
+          java -cp build/test-classes dev.opendrivedj.assist.BrowserUnmutePolicyTest
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
