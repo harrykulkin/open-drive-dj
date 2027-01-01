@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 /**
  * Upgraded compact floating lyric bar (T996/T999 parity):
- * - 45% translucent dark background (0x730D111C) with subtle border
+ * - 85% translucent dark background (0xD90D111C) with subtle border
  * - Vertical drag handle with persisted Y offset (default 152dp bottom margin)
  * - 2-line display (current + next line) + badge chip ([n/N], (원곡), (반복))
  * - Transport controls: ⏮ / ⏯ / ⏭ / ⤢ / ✕
@@ -45,7 +45,7 @@ public final class MiniFloatingLyricBar extends LinearLayout {
         setPadding((int) (12 * dp), (int) (8 * dp), (int) (10 * dp), (int) (8 * dp));
 
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x730D111C); // 45% translucent dark slate
+        bg.setColor(0xD90D111C); // 85% translucent dark slate for legibility over text-heavy screens
         bg.setCornerRadius(16 * dp);
         bg.setStroke((int) Math.max(1, dp), 0x4D7CE7FF);
         setBackground(bg);

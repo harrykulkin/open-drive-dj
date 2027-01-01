@@ -59,6 +59,10 @@ public final class LyricsTracker {
     private static long offsetMs = 0L;
     private static long pausedSinceMs = 0L;
     private static long demoStartMs = 0L;
+    private static String lastPrevLine = "";
+    private static String lastCurLine = "";
+    private static String lastNextLine = "";
+    private static String lastCombinedBadge = "";
     private static String lastPublishedAaLine = "";
     private static long lastPublishedAaMs = 0L;
 
@@ -68,7 +72,7 @@ public final class LyricsTracker {
     public static void setUiListener(UiListener listener) {
         uiListener = listener;
         if (listener != null) {
-            emitStatus();
+            emitCurrentState();
         }
     }
 
@@ -94,17 +98,24 @@ public final class LyricsTracker {
             if (hintTitle != null && !hintTitle.trim().isEmpty()) {
                 overrideTitle = hintTitle.trim();
                 overrideArtist = hintArtist == null ? "" : hintArtist.trim();
+                String[] norm = LrclibLyrics.normalizeTrack(overrideTitle, overrideArtist);
+                displayTitle = norm[1].isEmpty() ? norm[0] : (norm[1] + " - " + norm[0]);
             }
             if (videoId != null && !videoId.trim().isEmpty()) {
                 if (STATE.setActiveVideoId(videoId)) {
                     activeMeta = null;
                     optionalCommentChapters = null;
                     activeTrack = null;
+                    lastPrevLine = "";
+                    lastCurLine = "";
+                    lastNextLine = "";
+                    lastCombinedBadge = "";
                 }
             }
             pausedSinceMs = 0L;
             demoStartMs = SystemClock.elapsedRealtime();
             running = true;
+            emitCurrentState();
             MAIN.removeCallbacks(TICK);
             MAIN.post(TICK);
         });
@@ -122,6 +133,10 @@ public final class LyricsTracker {
             fetchingComments = false;
             pausedSinceMs = 0L;
             lastPublishedAaLine = "";
+            lastPrevLine = "";
+            lastCurLine = "";
+            lastNextLine = "";
+            lastCombinedBadge = "";
             activeBadge = "";
         });
     }
@@ -155,6 +170,30 @@ public final class LyricsTracker {
             activeTrack = null;
             emitStatus();
         });
+    }
+
+    private static void emitCurrentState() {
+        emitStatus();
+        UiListener l = uiListener;
+        if (l == null) {
+            return;
+        }
+        String combinedBadge = LrclibLyrics.combineBadges(
+                activeBadge,
+                activeTrack == null ? "" : activeTrack.badge);
+        if (activeTrack != null && !activeTrack.lines.isEmpty()) {
+            if (!lastCurLine.isEmpty() || !lastPrevLine.isEmpty() || !lastNextLine.isEmpty()) {
+                l.onLyrics(lastPrevLine, lastCurLine, lastNextLine, lastCombinedBadge);
+            } else {
+                LrclibLyrics.Window w = LrclibLyrics.windowAt(activeTrack.lines, 0L);
+                l.onLyrics(w.prev, w.current, w.next, combinedBadge);
+            }
+        } else if (STATE.isFetching()) {
+            l.onLyrics("", "♪ Loading lyrics...", "", activeBadge);
+        } else if (!STATE.getActiveTrackKey().isEmpty()
+                && !displayTitle.isEmpty() && !"OpenDriveDJ".equals(displayTitle)) {
+            l.onLyrics("", "♪ " + displayTitle, "Synced lyrics not found", activeBadge);
+        }
     }
 
     private static void emitStatus() {
@@ -362,6 +401,10 @@ public final class LyricsTracker {
                         posMs + offsetMs, activeTrack.durationMs, activeTrack.loopMode);
                 LrclibLyrics.Window w = LrclibLyrics.windowAt(activeTrack.lines, syncedPos);
                 String combinedBadge = LrclibLyrics.combineBadges(activeBadge, activeTrack.badge);
+                lastPrevLine = w.prev;
+                lastCurLine = w.current;
+                lastNextLine = w.next;
+                lastCombinedBadge = combinedBadge;
                 UiListener l = uiListener;
                 if (l != null) {
                     l.onLyrics(w.prev, w.current, w.next, combinedBadge);

@@ -75,8 +75,6 @@ public final class LyricsOverlayManager {
             }
             overrideTitle = hintTitle == null ? "" : hintTitle.trim();
             overrideArtist = hintArtist == null ? "" : hintArtist.trim();
-            LyricsTracker.setUiListener(UI_LISTENER);
-            LyricsTracker.start(app, overrideTitle, overrideArtist, videoId);
             if (showing && currentMode != mode) {
                 detachView();
             }
@@ -84,6 +82,8 @@ public final class LyricsOverlayManager {
             if (!showing) {
                 attachView(app, mode);
             }
+            LyricsTracker.setUiListener(UI_LISTENER);
+            LyricsTracker.start(app, overrideTitle, overrideArtist, videoId);
         });
     }
 
@@ -250,6 +250,7 @@ public final class LyricsOverlayManager {
         try {
             currentLp = lp;
             wm.addView(rootView, lp);
+            rootView.requestApplyInsets();
             showing = true;
         } catch (RuntimeException ignored) {
             currentLp = null;

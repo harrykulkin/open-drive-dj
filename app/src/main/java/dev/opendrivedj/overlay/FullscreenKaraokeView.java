@@ -2,11 +2,14 @@ package dev.opendrivedj.overlay;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -32,9 +35,26 @@ public final class FullscreenKaraokeView extends LinearLayout {
         super(ctx);
         float dp = ctx.getResources().getDisplayMetrics().density;
         int pad = (int) (18 * dp);
+        int baseH = pad;
+        int baseTop = (int) (12 * dp);
+        int baseBottom = (int) (14 * dp);
         setOrientation(VERTICAL);
         setBackgroundColor(Color.rgb(7, 10, 18));
-        setPadding(pad, (int) (12 * dp), pad, (int) (14 * dp));
+        setPadding(baseH, baseTop, baseH, baseBottom);
+        if (Build.VERSION.SDK_INT >= 30) {
+            setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets bars = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(
+                        baseH + bars.left,
+                        baseTop + bars.top,
+                        baseH + bars.right,
+                        baseBottom + bars.bottom);
+                return insets;
+            });
+        } else {
+            setFitsSystemWindows(true);
+        }
 
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(HORIZONTAL);
