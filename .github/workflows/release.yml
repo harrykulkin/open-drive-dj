@@ -56,8 +56,33 @@ jobs:
           keytool -list -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass:env KEYSTORE_PASSWORD > /dev/null
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
+      - name: Compute versionCode from release tag
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          TAG="${TAG%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH _ <<< "$TAG"
+          MAJOR="${MAJOR:-0}"
+          MINOR="${MINOR:-0}"
+          PATCH="${PATCH:-0}"
+          if ! [[ "$MAJOR" =~ ^[0-9]+$ && "$MINOR" =~ ^[0-9]+$ && "$PATCH" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid semver tag for versionCode calculation: ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          if [ "$MINOR" -ge 100 ] || [ "$PATCH" -ge 100 ]; then
+            echo "::error::MINOR/PATCH must be < 100 for packed versionCode: ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          if [ "$VERSION_CODE" -le 1 ]; then
+            echo "::error::Computed versionCode ($VERSION_CODE) must be > 1 for tag ${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          echo "APP_VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "[OK] ${GITHUB_REF_NAME} -> APP_VERSION_CODE=$VERSION_CODE"
+
       - name: Build signed release APKs
         env:
+          APP_VERSION_CODE: ${{ env.APP_VERSION_CODE }}
           APP_VERSION_NAME: ${{ github.ref_name }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
