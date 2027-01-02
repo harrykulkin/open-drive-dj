@@ -2,19 +2,33 @@
 
 # OpenDriveDJ
 
-**~259 KB, zero-dependency, privacy-first Android Auto voice DJ & real-time synced karaoke lyrics overlay.**
+**~100 KB. Zero dependencies. Apache-2.0. Hands-free Android Auto voice DJ & real-time synced karaoke lyrics.**
 
-*Hands-free steering-wheel voice DJ + live synced lyrics for YouTube, Brave, YouTube Music, and Spotify — even on compilation mixes, music videos with intros/skits, and 1-hour loops.*
+*Fix broken steering-wheel skip buttons in Brave/YouTube, keep synced lyrics locked on compilation mixes & 1-hour loops, and skip the 150 MB+ bloat, logins, and trackers.*
 
-[English](README.md) · [한국어](README.ko.md) · [Privacy](PRIVACY.md)
+[English](README.md) · [한국어](README.ko.md) · [Privacy](PRIVACY.md) · [Releases](https://github.com/harrykulkin/open-drive-dj/releases/latest)
 
 [![CI](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml/badge.svg)](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/Runtime_Deps-0-brightgreen.svg)](#why-opendrivedj)
-[![APK Size](https://img.shields.io/badge/Core_Debug_APK-~259_KB-informational.svg)](#why-opendrivedj)
+[![Core Release APK](https://img.shields.io/badge/Core_Release_APK-~100_KB-informational.svg)](#product-flavors-core-vs-assist)
 [![Android API](https://img.shields.io/badge/Android-API_26--35-3DDC84.svg)](#build--verify)
 
 </div>
+
+---
+
+## Screenshots & Demo
+
+> *Visual captures coming soon — drop assets into [`docs/media/`](docs/media/README.md).*
+
+| 15s Driving Demo (`demo-15s.gif`) |
+| :---: |
+| *`docs/media/demo-15s.gif` — Ask DJ on steering wheel → playback → synced lyrics* |
+
+| Mini Floating Bar | Fullscreen Karaoke | DJ Chat Launcher |
+| :---: | :---: | :---: |
+| *`docs/media/screenshot-minibar.png`* | *`docs/media/screenshot-karaoke.png`* | *`docs/media/screenshot-dj-chat.png`* |
 
 ---
 
@@ -25,7 +39,7 @@ Listening to YouTube or browser-based music in the car usually breaks down in th
 2. Voice DJ requests lock you into one cloud subscription, or force heavy 150 MB+ apps with trackers.
 3. Synced lyrics apps fall apart on **multi-song compilation mixes**, **MV intros / mid-song skits**, and **1-hour loop videos**.
 
-**OpenDriveDJ** solves all three in a **~259 KB pure Java 17 + Android SDK app** with **zero external runtime dependencies**, **zero login**, **zero telemetry**, and **zero accessibility permissions** in the default `core` build.
+**OpenDriveDJ** solves all three in a **~100 KB pure Java 17 + Android SDK app** with **zero external runtime dependencies**, **zero login**, **zero telemetry**, and **zero accessibility permissions** in the default `core` build.
 
 - **Works out of the box (Zero-Key Mode)**: No API keys required to start — `YouTubeZeroKeyResolver` opens the first organic YouTube watch URL directly in Brave/browser (with an `O(N)` scanner, watchdog, and search fallback), or launches search in YouTube Music / Spotify.
 - **Optional BYOK Superpowers**: Bring your own YouTube Data API v3 key and/or OpenAI-compatible or Gemini REST API key (encrypted on-device with `AndroidKeyStore` AES-256-GCM) for auto-play, smart 5-track queuing, AI multi-query DJ planning & spoken intros inside the chat launcher, and compilation tracklists.
@@ -69,7 +83,7 @@ Listening to YouTube or browser-based music in the car usually breaks down in th
 - **Tier 1-③ (`YouTubeCaptionSync`)**: Fuzzy-matches YouTube `timedtext` cues against LRCLIB lines to infer a median offset silently (never displays CC text on screen).
 - **Tier 3 (1-Tap Snap)**: Tap any lyric line in fullscreen karaoke to snap `offset = lineTimeMs - baseMusicPosMs` and persist locally (existing `±0.5s` / `±2s` buttons also auto-save).
 
-### 5. Supported Players & Languages
+### 6. Supported Players & Languages
 - **Player Targets**: Brave Browser, YouTube Music, YouTube, Spotify, or **Any Active Player**.
 - **Bilingual Support (`en` & `ko-KR`)**: Full English (`values/`) and Korean (`values-ko/`) UI, Android Auto items, spoken DJ replies, locale-aware speech recognition (STT), and Neural/Network TTS with automatic Google TTS fallback when the device's default engine lacks locale voice data.
 
@@ -95,22 +109,30 @@ Listening to YouTube or browser-based music in the car usually breaks down in th
 
 OpenDriveDJ separates accessibility completely at build time:
 
-| Flavor | Application ID | Debug APK Size | Accessibility Permission | Intended Use |
+| Flavor | Application ID | Release APK Size (measured) | Accessibility Permission | Intended Use |
 | --- | --- | :---: | :---: | --- |
-| **`core`** *(default)* | `dev.opendrivedj` | **~259 KB** | **None (0)** | Everyday Android Auto DJ, synced lyrics, mini-bar, karaoke, and DJ chat launcher. |
-| **`assist`** *(opt-in)* | `dev.opendrivedj.assist` | **~264 KB** | `BIND_ACCESSIBILITY_SERVICE` | Adds a single-purpose `AccessibilityService` to tap YouTube's *"Tap to unmute"* overlay in browser playback and auto-open the lyrics overlay after confirmed unmute. |
+| **`core`** *(default)* | `dev.opendrivedj` | **~100 KB** (`102,820 B`*) | **None (0)** | Everyday Android Auto DJ, synced lyrics, mini-bar, karaoke, and DJ chat launcher. |
+| **`assist`** *(opt-in)* | `dev.opendrivedj.assist` | **~104 KB** (`106,808 B`*) | `BIND_ACCESSIBILITY_SERVICE` | Adds a single-purpose `AccessibilityService` to tap YouTube's *"Tap to unmute"* overlay in browser playback and auto-open the lyrics overlay after confirmed unmute. |
+
+*\*Measured on local unsigned R8 release builds from `accf414`; signed release APKs add ~1–2 KB.*
 
 ---
 
 ## Quick Start
 
-1. **Install** the `core` APK (build from source below, or download release artifacts when tagged).
-2. **Grant permissions** in the in-app **Permissions Checklist**:
+1. **Install** the signed `app-core-release.apk` from [GitHub Releases](https://github.com/harrykulkin/open-drive-dj/releases/latest) (or build from source below).
+   - **Obtainium (recommended for auto-updates)**: Add `https://github.com/harrykulkin/open-drive-dj` and filter assets for `app-core-release.apk`.
+2. **Enable Android Auto for sideloaded apps** (one-time step):
+   - Open phone **Settings → Connected devices → Android Auto** (or the **Android Auto** app settings).
+   - Scroll to **Version** and tap it **10 times** to unlock Developer Mode.
+   - Tap **⋮ (top right) → Developer settings** and check **Unknown sources**.
+   - Reconnect your phone to the car / head unit.
+3. **Grant permissions** in the in-app **Permissions Checklist**:
    - **Notification Access** — reads active `MediaSession` metadata & playback position.
    - **Overlay Permission** — displays the floating mini-bar and fullscreen karaoke view.
    - **Microphone (`RECORD_AUDIO`)** — listens for voice DJ commands.
    - **Notifications (`POST_NOTIFICATIONS`)** — Android 13+ foreground service notification for active sessions.
-3. **Choose your Player Target** (Brave, YouTube Music, YouTube, Spotify, or Any Active Player) and start immediately in **Zero-Key Mode**, or optionally enter your own YouTube / LLM keys (saved encrypted via `AndroidKeyStore` AES-256-GCM).
+4. **Choose your Player Target** (Brave, YouTube Music, YouTube, Spotify, or Any Active Player) and start immediately in **Zero-Key Mode**, or optionally enter your own YouTube / LLM keys (saved encrypted via `AndroidKeyStore` AES-256-GCM).
 
 ### Example Voice / DJ Remote Commands
 - **English**: *"Play Through the Night by IU"*, *"Play chill driving playlist"*, *"Next"*, *"Previous"*, *"Pause"*, *"Show lyrics"*, *"What's playing?"*

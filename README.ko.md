@@ -2,19 +2,33 @@
 
 # OpenDriveDJ
 
-**~259 KB, 외부 의존성 0개, 프라이버시 우선 Android Auto 음성 DJ & 실시간 싱크 가사 오버레이**
+**~100 KB · 외부 의존성 0개 · Apache-2.0 — Android Auto 핸들 음성 DJ & 실시간 싱크 가사 오버레이**
 
-*유튜브·Brave·YouTube Music·Spotify 드라이빙을 위한 핸들 음성 DJ + 모음집 챕터·비음악 인트로·1시간 반복곡까지 싱크되는 실시간 가라오케*
+*Brave·유튜브에서 안 먹히는 핸들 다음/이전곡을 살리고, 모음집·MV 인트로·1시간 반복곡까지 가사 싱크를 맞춥니다. 로그인·광고·트래커·150MB 덩치 없이.*
 
-[English](README.md) · [한국어](README.ko.md) · [Privacy](PRIVACY.md)
+[English](README.md) · [한국어](README.ko.md) · [Privacy](PRIVACY.md) · [Releases](https://github.com/harrykulkin/open-drive-dj/releases/latest)
 
 [![CI](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml/badge.svg)](https://github.com/harrykulkin/open-drive-dj/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/Runtime_Deps-0-brightgreen.svg)](#왜-opendrivedj인가요)
-[![APK Size](https://img.shields.io/badge/Core_Debug_APK-~259_KB-informational.svg)](#왜-opendrivedj인가요)
+[![Core Release APK](https://img.shields.io/badge/Core_Release_APK-~100_KB-informational.svg)](#빌드-플레이버-core-vs-assist)
 [![Android API](https://img.shields.io/badge/Android-API_26--35-3DDC84.svg)](#빌드-및-검증)
 
 </div>
+
+---
+
+## 스크린샷 & 데모
+
+> *시각 자료 준비 중 — 캡처 파일은 [`docs/media/`](docs/media/README.md)에 추가할 예정입니다.*
+
+| 15초 주행 데모 (`demo-15s.gif`) |
+| :---: |
+| *`docs/media/demo-15s.gif` — 핸들 음성 DJ 요청 → 재생 → 실시간 싱크 가사* |
+
+| 플로팅 미니바 | 동승자 전체화면 가라오케 | DJ 채팅 런처 |
+| :---: | :---: | :---: |
+| *`docs/media/screenshot-minibar.png`* | *`docs/media/screenshot-karaoke.png`* | *`docs/media/screenshot-dj-chat.png`* |
 
 ---
 
@@ -25,7 +39,7 @@
 2. 음성 DJ를 쓰려면 특정 플랫폼 구독이나 150MB 넘는 무거운 앱, 계정 연동·클라우드 서버가 필요합니다.
 3. 일반 가사 앱은 **유튜브 모음집(플레이리스트 영상)**, **MV 인트로/중간 스킷**, **1시간 반복 재생 영상**에서 가사 싱크가 완전히 망가집니다.
 
-**OpenDriveDJ**는 이 세 가지를 **외부 런타임 라이브러리 0개**, **~259 KB 순수 Java 17 + Android SDK** 앱 하나로 해결합니다. 로그인·클라우드 백엔드·트래커가 없으며, 기본 `core` 빌드에는 **접근성(Accessibility) 권한이 단 하나도 없습니다**.
+**OpenDriveDJ**는 이 세 가지를 **외부 런타임 라이브러리 0개**, **~100 KB 순수 Java 17 + Android SDK** 앱 하나로 해결합니다. 로그인·클라우드 백엔드·트래커가 없으며, 기본 `core` 빌드에는 **접근성(Accessibility) 권한이 단 하나도 없습니다**.
 
 - **API 키 없이 즉시 시작 (Zero-Key 바로 재생)**: `YouTubeZeroKeyResolver`(`O(N)` 파서·캐시·워치독 폴백)가 YouTube 첫 결과를 찾아 Brave/브라우저에서 바로 재생하거나, YouTube Music·Spotify 검색을 즉시 실행합니다.
 - **필요할 때만 확장하는 BYOK**: 본인 소유의 YouTube Data API v3 키나 OpenAI 호환 / Gemini REST API 키를 넣으면 대화형 채팅 내 AI 선곡·멘트(`DjLlmClient.planFromUtterance()`), 자동 재생, 5곡 스마트 대기열(`DjQueue`), 댓글 선곡표까지 확장됩니다(모든 키는 기기 내 `AndroidKeyStore` AES-256-GCM으로 암호화).
@@ -91,22 +105,29 @@
 
 접근성 권한을 빌드 단계에서 완전히 분리했습니다.
 
-| 플레이버 | 패키지명 | Debug APK 크기 | 접근성 권한 | 용도 |
+| 플레이버 | 패키지명 | Release APK 크기 (실측) | 접근성 권한 | 용도 |
 | --- | --- | :---: | :---: | --- |
-| **`core`** *(기본)* | `dev.opendrivedj` | **~259 KB** | **없음 (0개)** | Android Auto 음성 DJ, 싱크 가사, 미니바/가라오케, 대화형 DJ 채팅 런처 전체 기능 |
-| **`assist`** *(선택)* | `dev.opendrivedj.assist` | **~264 KB** | `BIND_ACCESSIBILITY_SERVICE` | 브라우저 유튜브 재생 시 *"음소거 해제(Tap to unmute)"* 자동 탭 + 해제 확인 후 **가사 오버레이 자동 표시** |
+| **`core`** *(기본)* | `dev.opendrivedj` | **~100 KB** (`102,820 B`*) | **없음 (0개)** | Android Auto 음성 DJ, 싱크 가사, 미니바/가라오케, 대화형 DJ 채팅 런처 전체 기능 |
+| **`assist`** *(선택)* | `dev.opendrivedj.assist` | **~104 KB** (`106,808 B`*) | `BIND_ACCESSIBILITY_SERVICE` | 브라우저 유튜브 재생 시 *"음소거 해제(Tap to unmute)"* 자동 탭 + 해제 확인 후 **가사 오버레이 자동 표시** |
+
+*\*`accf414` 로컬 R8 미서명 릴리즈 빌드 실측 기준. 서명 시 약 1~2 KB 추가됩니다.*
 
 ---
 
 ## 빠른 시작
 
-1. **`core` APK 설치** (아래 빌드 명령으로 직접 빌드하거나 릴리즈 아티팩트 사용).
-2. 앱 내 **권한 체크리스트**에서 필요한 권한 허용:
+1. **[GitHub Releases](https://github.com/harrykulkin/open-drive-dj/releases/latest)에서 서명된 `app-core-release.apk` 설치** (또는 아래 빌드 명령으로 직접 빌드).
+   - **Obtainium (자동 업데이트 권장)**: `https://github.com/harrykulkin/open-drive-dj` 추가 후 `app-core-release.apk` 필터 설정.
+2. **Android Auto '알 수 없는 소스' 허용** (최초 1회):
+   - 휴대폰 **설정 → 연결된 기기 → Android Auto**(또는 **Android Auto** 앱 설정) 이동.
+   - 맨 아래 **버전**을 **10번 연속 탭**해 개발자 모드 활성화.
+   - 우측 상단 **⋮ → 개발자 설정 → '알 수 없는 소스'** 체크 후 차량에 재연결.
+3. 앱 내 **권한 체크리스트**에서 필요한 권한 허용:
    - **알림 접근**: 현재 재생 중인 미디어 세션 제목/위치 읽기
    - **다른 앱 위에 표시**: 플로팅 미니바·전체화면 가라오케 표시
    - **마이크 (`RECORD_AUDIO`)**: 음성 DJ 명령 인식
    - **알림 (`POST_NOTIFICATIONS`)**: Android 13+ 활성 세션 포그라운드 알림
-3. **재생 앱**(Brave, YouTube Music, YouTube, Spotify 또는 현재 재생 앱)을 고른 뒤 **키 없이 바로 사용**하거나, 원할 경우 설정에서 YouTube/LLM API 키를 추가하세요.
+4. **재생 앱**(Brave, YouTube Music, YouTube, Spotify 또는 현재 재생 앱)을 고른 뒤 **키 없이 바로 사용**하거나, 원할 경우 설정에서 YouTube/LLM API 키를 추가하세요.
 
 ### 음성 · DJ 리모컨 명령 예시
 - **한국어**: *"아이유 밤편지 틀어줘"*, *"비 오는 날 드라이브 노래 추천"*, *"다음곡"*, *"이전곡"*, *"일시정지"*, *"가사 보여줘"*, *"지금 무슨 노래야?"*
