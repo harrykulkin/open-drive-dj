@@ -127,6 +127,7 @@
     <string name="karaoke_searching">Searching lyrics...</string>
     <string name="lyrics_loading">♪ Loading lyrics...</string>
     <string name="lyrics_not_found">Synced lyrics not found</string>
+    <string name="lyrics_not_found_mashup">Lyrics unavailable for medley/mashup tracks</string>
     <string name="lyrics_status_searching">Searching lyrics...</string>
     <string name="lyrics_status_unavailable">Lyrics unavailable</string>
     <string name="lyrics_status_synced">Synced</string>

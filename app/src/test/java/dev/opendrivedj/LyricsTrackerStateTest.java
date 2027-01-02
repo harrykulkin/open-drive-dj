@@ -17,6 +17,8 @@ public final class LyricsTrackerStateTest {
         minorTitleSuffixChangeKeepsVideoId();
         compilationEnricherWaitsUpTo1500ms();
         compilationEnricherStopsWaitingWhenEnrichedOrChaptersPresent();
+        fetchStallTimeoutUnlocksAndDiscardsLateCallback();
+        isCurrentFetchReflectsLatestGeneration();
     }
 
     @Test
@@ -57,6 +59,38 @@ public final class LyricsTrackerStateTest {
     @Test
     public void testCompilationEnricherStopsWaitingWhenEnrichedOrChaptersPresent() {
         compilationEnricherStopsWaitingWhenEnrichedOrChaptersPresent();
+    }
+
+    @Test
+    public void testFetchStallTimeoutUnlocksAndDiscardsLateCallback() {
+        fetchStallTimeoutUnlocksAndDiscardsLateCallback();
+    }
+
+    @Test
+    public void testIsCurrentFetchReflectsLatestGeneration() {
+        isCurrentFetchReflectsLatestGeneration();
+    }
+
+    public static void fetchStallTimeoutUnlocksAndDiscardsLateCallback() {
+        LyricsTrackerState s = new LyricsTrackerState();
+        int gen1 = s.beginFetch("아일릿 - Magnetic + Cherish||vid1", 1_000L);
+        assertTrue(s.isFetching(), "fetching started");
+        assertFalse(s.resetIfFetchStalled(15_999L), "not stalled before 15s");
+        assertTrue(s.isFetching(), "still fetching at +14.999s");
+
+        assertTrue(s.resetIfFetchStalled(16_000L), "stalled at +15s");
+        assertFalse(s.isFetching(), "fetching released after stall timeout");
+        assertFalse(s.isCurrentFetch(gen1), "stalled gen1 no longer current");
+        assertFalse(s.completeFetch(gen1), "late callback after stall discarded");
+    }
+
+    public static void isCurrentFetchReflectsLatestGeneration() {
+        LyricsTrackerState s = new LyricsTrackerState();
+        int gen1 = s.beginFetch("trackA||vid1", 100L);
+        assertTrue(s.isCurrentFetch(gen1), "gen1 is current");
+        int gen2 = s.beginFetch("trackB||vid2", 200L);
+        assertFalse(s.isCurrentFetch(gen1), "gen1 superseded");
+        assertTrue(s.isCurrentFetch(gen2), "gen2 is current");
     }
 
     public static void staleCallbackDiscardedWithoutLocking() {

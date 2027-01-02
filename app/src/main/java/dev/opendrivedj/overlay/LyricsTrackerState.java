@@ -14,9 +14,11 @@ import java.util.Set;
  */
 public final class LyricsTrackerState {
     public static final long ENRICHER_WAIT_MAX_MS = 1_500L;
+    public static final long FETCH_STALL_TIMEOUT_MS = 15_000L;
 
-    private int fetchGen = 0;
+    private volatile int fetchGen = 0;
     private boolean fetching = false;
+    private long fetchStartedMs = 0L;
     private String activeTrackKey = "";
     private String activeVideoId = "";
     private String invalidatedVideoId = "";
@@ -111,10 +113,20 @@ public final class LyricsTrackerState {
      * Any previous in-flight fetch will see a mismatched generation and be discarded.
      */
     public int beginFetch(String trackKey) {
+        return beginFetch(trackKey, 0L);
+    }
+
+    public int beginFetch(String trackKey, long nowMs) {
         fetchGen++;
         activeTrackKey = trackKey == null ? "" : trackKey;
         fetching = true;
+        fetchStartedMs = nowMs;
         return fetchGen;
+    }
+
+    /** Returns true while {@code gen} is still the active fetch generation (safe from worker threads). */
+    public boolean isCurrentFetch(int gen) {
+        return gen == fetchGen;
     }
 
     /**
@@ -127,6 +139,22 @@ public final class LyricsTrackerState {
             return false;
         }
         fetching = false;
+        fetchStartedMs = 0L;
+        return true;
+    }
+
+    /**
+     * Safety release if an in-flight fetch stalls past {@link #FETCH_STALL_TIMEOUT_MS}.
+     * Bumps {@code fetchGen} so the late callback is discarded and clears {@code fetching}.
+     */
+    public boolean resetIfFetchStalled(long nowMs) {
+        if (!fetching || fetchStartedMs <= 0L || nowMs <= fetchStartedMs) {
+            return false;
+        }
+        if ((nowMs - fetchStartedMs) < FETCH_STALL_TIMEOUT_MS) {
+            return false;
+        }
+        invalidateInFlightFetch();
         return true;
     }
 
@@ -136,6 +164,7 @@ public final class LyricsTrackerState {
     public void invalidateInFlightFetch() {
         fetchGen++;
         fetching = false;
+        fetchStartedMs = 0L;
     }
 
     public void refresh() {

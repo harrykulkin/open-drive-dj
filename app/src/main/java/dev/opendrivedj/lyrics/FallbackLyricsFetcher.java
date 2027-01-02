@@ -58,10 +58,8 @@ public final class FallbackLyricsFetcher {
             JSONObject lrcObj = lrcRoot.optJSONObject("lrc");
             String lrc = lrcObj == null ? "" : lrcObj.optString("lyric", "").trim();
             if (lrc.isEmpty()) return null;
-            List<LrclibLyrics.Line> lines = LrclibLyrics.parseLrc(lrc);
-            if (lines.isEmpty()) return null;
             long dur = first.optLong("duration", durationMs);
-            return new LrclibLyrics.Track(title, artist, lines, true, dur, "", false);
+            return parseTrack(title, artist, lrc, dur);
         } catch (Exception ignored) {
             return null;
         }
@@ -89,13 +87,26 @@ public final class FallbackLyricsFetcher {
             JSONObject lrcRoot = new JSONObject(lrcBody);
             String lrc = lrcRoot.optString("lyric", "").trim();
             if (lrc.isEmpty()) return null;
-            List<LrclibLyrics.Line> lines = LrclibLyrics.parseLrc(lrc);
-            if (lines.isEmpty()) return null;
             long dur = first.optLong("interval", 0L) * 1000L;
-            return new LrclibLyrics.Track(title, artist, lines, true, dur > 0 ? dur : durationMs, "", false);
+            return parseTrack(title, artist, lrc, dur > 0 ? dur : durationMs);
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    public static LrclibLyrics.Track parseTrack(String title, String artist, String lrc, long durationMs) {
+        if (lrc == null || lrc.trim().isEmpty()) {
+            return null;
+        }
+        List<LrclibLyrics.Line> lines = LrclibLyrics.parseLrc(lrc);
+        if (!lines.isEmpty()) {
+            return new LrclibLyrics.Track(title, artist, lines, true, durationMs, "", false);
+        }
+        LrclibLyrics.Track plain = LrclibLyrics.parsePlainLyrics(title, artist, lrc);
+        if (plain == null) {
+            return null;
+        }
+        return new LrclibLyrics.Track(plain.title, plain.artist, plain.lines, false, durationMs, "", false);
     }
 
     private static String httpGet(String urlStr, String referer) {

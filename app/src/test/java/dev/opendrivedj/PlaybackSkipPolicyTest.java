@@ -73,6 +73,14 @@ public final class PlaybackSkipPolicyTest {
                 PlaybackSkipPolicy.Action.QUEUE_NEXT,
                 PlaybackSkipPolicy.resolve(true, false, false, 5000L, true, true, false, true),
                 "Brave forward with queued items still prefers QUEUE_NEXT over fallback");
+        assertEquals(
+                PlaybackSkipPolicy.Action.QUEUE_NEXT,
+                PlaybackSkipPolicy.resolve(true, true, false, 5000L, true, true, false, true, true),
+                "Brave forward prefers QUEUE_NEXT even when ACTION_SKIP_TO_NEXT bit is set");
+        assertEquals(
+                PlaybackSkipPolicy.Action.NATIVE_NEXT,
+                PlaybackSkipPolicy.resolve(true, true, false, 5000L, true, true, false, true, false),
+                "non-Brave forward still prefers NATIVE_NEXT when ACTION_SKIP_TO_NEXT is set");
     }
 
     public static void backwardUsesNativePrevWhenSupported() {

@@ -53,10 +53,21 @@ public final class YouTubeApiClient {
 
     public static SearchResult searchTopMusicVideo(String apiKey, String query, String channelId) {
         List<SearchResult> results = searchMusicVideos(apiKey, query, channelId, DEFAULT_MAX_RESULTS);
+        boolean preferSingles = !DjQueue.isCompilationRequested(query);
+        SearchResult firstClean = null;
         for (SearchResult r : results) {
-            if (!DjQueue.isFilteredOut(r.title)) {
+            if (DjQueue.isFilteredOut(r.title)) {
+                continue;
+            }
+            if (firstClean == null) {
+                firstClean = r;
+            }
+            if (!preferSingles || !DjQueue.isCompilationItem(r.title)) {
                 return r;
             }
+        }
+        if (firstClean != null) {
+            return firstClean;
         }
         return results.isEmpty() ? null : results.get(0);
     }

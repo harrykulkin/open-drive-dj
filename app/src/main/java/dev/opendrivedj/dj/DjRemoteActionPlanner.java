@@ -144,14 +144,19 @@ public final class DjRemoteActionPlanner {
 
     /**
      * Filters out shorts, teasers, trailers, and duplicate/invalid video IDs from search candidates.
+     * Prefers single tracks over compilation/medley uploads unless {@code query} explicitly requests one.
      * If all items are filtered out, returns an empty list.
      */
     public static List<DjQueue.Item> filterCandidates(List<DjQueue.Item> raw, int limit) {
+        return filterCandidates(raw, limit, "");
+    }
+
+    public static List<DjQueue.Item> filterCandidates(List<DjQueue.Item> raw, int limit, String query) {
         if (raw == null || raw.isEmpty() || limit <= 0) {
             return Collections.emptyList();
         }
         DjQueue temp = new DjQueue(limit);
-        temp.enqueueFiltered(raw);
+        temp.enqueueFiltered(raw, query);
         return temp.snapshot();
     }
 

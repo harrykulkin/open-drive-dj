@@ -42,6 +42,31 @@ public final class LyricsOverlayManager {
         return showing;
     }
 
+    public static boolean isFullscreenShowing() {
+        return showing && currentMode == SecureSettingsStore.OverlayMode.FULLSCREEN;
+    }
+
+    /**
+     * Detaches the fullscreen overlay immediately (when called on the main thread) so an external
+     * browser launch (e.g. Brave) and its accessibility unmute tap are not obscured by the opaque
+     * overlay window.
+     */
+    public static void hideForLaunch(Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        Runnable task = () -> {
+            detachView();
+            LyricsTracker.setUiListener(null);
+            if (!SecureSettingsStore.isAaLyricMirrorEnabled(app)) {
+                LyricsTracker.stop();
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+        } else {
+            MAIN.post(task);
+        }
+    }
+
     public static void show(Context ctx, String hintTitle, String hintArtist) {
         show(ctx, hintTitle, hintArtist, "");
     }
@@ -157,7 +182,9 @@ public final class LyricsOverlayManager {
             miniView = new MiniFloatingLyricBar(app, new MiniFloatingLyricBar.Listener() {
                 @Override
                 public void onPrev() {
-                    PlaybackRouter.skipOrQueueFallback(app, false, null);
+                    if (!PlaybackRouter.skipOrQueueFallback(app, false, null)) {
+                        Toast.makeText(app, R.string.dj_reply_no_prev, Toast.LENGTH_SHORT).show();
+                    }
                 }
 
                 @Override
@@ -167,7 +194,9 @@ public final class LyricsOverlayManager {
 
                 @Override
                 public void onNext() {
-                    PlaybackRouter.skipOrQueueFallback(app, true, null);
+                    if (!PlaybackRouter.skipOrQueueFallback(app, true, null)) {
+                        Toast.makeText(app, R.string.dj_reply_no_next, Toast.LENGTH_SHORT).show();
+                    }
                 }
 
                 @Override
@@ -219,7 +248,9 @@ public final class LyricsOverlayManager {
             fullView = new FullscreenKaraokeView(app, new FullscreenKaraokeView.Listener() {
                 @Override
                 public void onPrev() {
-                    PlaybackRouter.skipOrQueueFallback(app, false, null);
+                    if (!PlaybackRouter.skipOrQueueFallback(app, false, null)) {
+                        Toast.makeText(app, R.string.dj_reply_no_prev, Toast.LENGTH_SHORT).show();
+                    }
                 }
 
                 @Override
@@ -229,7 +260,9 @@ public final class LyricsOverlayManager {
 
                 @Override
                 public void onNext() {
-                    PlaybackRouter.skipOrQueueFallback(app, true, null);
+                    if (!PlaybackRouter.skipOrQueueFallback(app, true, null)) {
+                        Toast.makeText(app, R.string.dj_reply_no_next, Toast.LENGTH_SHORT).show();
+                    }
                 }
 
                 @Override

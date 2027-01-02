@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Android-side LRCLIB HTTP fetcher backed by {@link LrclibLyrics}.
@@ -23,13 +24,16 @@ import java.util.Set;
  * and opt-in NetEase/QQ fallback providers (default OFF).
  */
 public final class LrclibFetcher {
-    private static final int TIMEOUT_MS = 5000;
+    private static final int CONNECT_TIMEOUT_MS = 3_000;
+    private static final int READ_TIMEOUT_MS = 4_000;
+    private static final long MAX_TOTAL_FETCH_MS = 10_000L;
+    private static final long MASHUP_FETCH_BUDGET_MS = 4_000L;
 
     private LrclibFetcher() {
     }
 
     public static LrclibLyrics.Track fetch(String rawTitle, String rawArtist, long durationMs) {
-        return fetch(rawTitle, rawArtist, durationMs, false);
+        return fetch(rawTitle, rawArtist, durationMs, false, null);
     }
 
     public static LrclibLyrics.Track fetch(
@@ -37,11 +41,24 @@ public final class LrclibFetcher {
             String rawArtist,
             long durationMs,
             boolean allowFallbackProviders) {
+        return fetch(rawTitle, rawArtist, durationMs, allowFallbackProviders, null);
+    }
+
+    public static LrclibLyrics.Track fetch(
+            String rawTitle,
+            String rawArtist,
+            long durationMs,
+            boolean allowFallbackProviders,
+            BooleanSupplier cancelled) {
+        if (shouldStop(0L, cancelled)) {
+            return null;
+        }
         boolean loopMode = LrclibLyrics.isLoopTitle(rawTitle);
         String queryTitle = loopMode ? LrclibLyrics.stripLoopNoise(rawTitle) : rawTitle;
         if (queryTitle == null || queryTitle.trim().isEmpty()) {
             queryTitle = rawTitle;
         }
+        boolean mashupMode = LrclibLyrics.isMultiSongTitle(queryTitle, rawArtist);
         LrclibLyrics.Extracted ext = LrclibLyrics.extractCandidates(queryTitle, rawArtist);
         if (ext.titles.isEmpty()) {
             return null;
@@ -55,14 +72,23 @@ public final class LrclibFetcher {
             return LrclibLyrics.getCached(cacheKey, now);
         }
 
+        long budgetMs = mashupMode ? MASHUP_FETCH_BUDGET_MS : MAX_TOTAL_FETCH_MS;
+        long deadlineMs = System.nanoTime() + budgetMs * 1_000_000L;
+
         List<String> queryUrls = buildSearchUrls(ext);
+        if (mashupMode && queryUrls.size() > 2) {
+            queryUrls = queryUrls.subList(0, 2);
+        }
         LrclibLyrics.Track best = null;
         double bestScore = -1.0;
         boolean matchedOriginalFallback = false;
         Set<Long> seenIds = new HashSet<>();
 
         for (String url : queryUrls) {
-            String body = httpGet(url);
+            if (shouldStop(deadlineMs, cancelled)) {
+                break;
+            }
+            String body = httpGet(url, remainingTimeoutMs(deadlineMs));
             if (body == null || !body.startsWith("[")) continue;
             try {
                 JSONArray arr = new JSONArray(body);
@@ -95,9 +121,13 @@ public final class LrclibFetcher {
         LrclibLyrics.Track result = (best != null && bestScore >= minScore) ? best : null;
 
         // Progressive trailing-token drop fallback for unknown award/event/stage tails.
-        if (result == null && !primaryTitle.isEmpty()) {
+        // Skip for mashup/medley ("A + B") titles so we don't stall or falsely match just "A".
+        if (result == null && !mashupMode && !primaryTitle.isEmpty() && !shouldStop(deadlineMs, cancelled)) {
             List<String> dropCands = LrclibLyrics.trailingTokenDropCandidates(primaryTitle, 3);
             for (String shortTitle : dropCands) {
+                if (shouldStop(deadlineMs, cancelled)) {
+                    break;
+                }
                 LrclibLyrics.Extracted shortExt = new LrclibLyrics.Extracted(
                         Collections.singletonList(shortTitle), ext.artists);
                 List<String> dropUrls = buildDropFallbackUrls(shortTitle, primaryArtist);
@@ -105,7 +135,10 @@ public final class LrclibFetcher {
                 LrclibLyrics.Track dropBest = null;
                 Set<Long> dropSeen = new HashSet<>();
                 for (String url : dropUrls) {
-                    String body = httpGet(url);
+                    if (shouldStop(deadlineMs, cancelled)) {
+                        break;
+                    }
+                    String body = httpGet(url, remainingTimeoutMs(deadlineMs));
                     if (body == null || !body.startsWith("[")) continue;
                     try {
                         JSONArray arr = new JSONArray(body);
@@ -146,11 +179,12 @@ public final class LrclibFetcher {
         }
 
         // Remake / cover original-lyrics fallback: retry title-only when artist+title fails.
-        if (result == null && !ext.artists.isEmpty() && !primaryTitle.isEmpty()) {
+        if (result == null && !mashupMode && !ext.artists.isEmpty() && !primaryTitle.isEmpty()
+                && !shouldStop(deadlineMs, cancelled)) {
             LrclibLyrics.Extracted titleOnly = new LrclibLyrics.Extracted(ext.titles, new ArrayList<>());
             String fbUrl = buildTitleOnlyUrl(primaryTitle);
             if (fbUrl != null) {
-                String body = httpGet(fbUrl);
+                String body = httpGet(fbUrl, remainingTimeoutMs(deadlineMs));
                 if (body != null && body.startsWith("[")) {
                     try {
                         JSONArray arr = new JSONArray(body);
@@ -187,8 +221,12 @@ public final class LrclibFetcher {
         }
 
         // Opt-in fallback providers (NetEase / QQ), default OFF.
-        if (result == null && allowFallbackProviders) {
+        if (result == null && allowFallbackProviders && !mashupMode && !shouldStop(deadlineMs, cancelled)) {
             result = FallbackLyricsFetcher.fetch(primaryTitle, primaryArtist, loopMode ? 0L : durationMs);
+        }
+
+        if (shouldStop(0L, cancelled)) {
+            return null;
         }
 
         if (result != null) {
@@ -201,6 +239,24 @@ public final class LrclibFetcher {
         }
         LrclibLyrics.putCache(cacheKey, result, now);
         return result;
+    }
+
+    private static boolean shouldStop(long deadlineNano, BooleanSupplier cancelled) {
+        if (cancelled != null && cancelled.getAsBoolean()) {
+            return true;
+        }
+        return deadlineNano > 0L && System.nanoTime() >= deadlineNano;
+    }
+
+    private static int remainingTimeoutMs(long deadlineNano) {
+        if (deadlineNano <= 0L) {
+            return READ_TIMEOUT_MS;
+        }
+        long remMs = (deadlineNano - System.nanoTime()) / 1_000_000L;
+        if (remMs <= 200L) {
+            return 200;
+        }
+        return (int) Math.min(READ_TIMEOUT_MS, remMs);
     }
 
     private static String buildTitleOnlyUrl(String title) {
@@ -241,6 +297,9 @@ public final class LrclibFetcher {
                 urls.add(LrclibLyrics.API_SEARCH + "?q=" + URLEncoder.encode(a0 + " " + t0, "UTF-8"));
             }
             urls.add(LrclibLyrics.API_SEARCH + "?q=" + URLEncoder.encode(t0, "UTF-8"));
+            if (!a0.isEmpty()) {
+                urls.add(LrclibLyrics.API_SEARCH + "?q=" + URLEncoder.encode(a0, "UTF-8"));
+            }
             String[] words = t0.split("\\s+");
             if (ext.artists.isEmpty() && words.length >= 2) {
                 StringBuilder rest = new StringBuilder();
@@ -278,12 +337,13 @@ public final class LrclibFetcher {
         return null;
     }
 
-    private static String httpGet(String urlStr) {
+    private static String httpGet(String urlStr, int readTimeoutMs) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
-            conn.setConnectTimeout(TIMEOUT_MS);
-            conn.setReadTimeout(TIMEOUT_MS);
+            int connectMs = Math.min(CONNECT_TIMEOUT_MS, Math.max(200, readTimeoutMs));
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(Math.max(200, readTimeoutMs));
             conn.setRequestMethod("GET");
             conn.setRequestProperty("User-Agent", LrclibLyrics.USER_AGENT);
             conn.setRequestProperty("Accept", "application/json");

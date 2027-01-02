@@ -30,8 +30,17 @@ public final class LrclibLyrics {
     private static final Pattern COMPILATION_RE = Pattern.compile(
             "(?i)(?:모음|킬링\\s*보이스|killing\\s*voice|플레이\\s*리스트|playlist|메들리|medley|"
                     + "전곡|연속\\s*듣기|명곡\\s*모음|노래\\s*모음|best\\s*songs|non\\s*stop|논스톱|all\\s*songs)");
+    private static final Pattern MULTI_SONG_COUNT_RE = Pattern.compile(
+            "(?:^|\\D)(?:[2-9]|[1-9]\\d+)\\s*곡(?![가-힣])");
+    private static final Pattern LONG_MINUTES_RE = Pattern.compile(
+            "(?:^|\\D)(?:2\\d|[3-9]\\d|[1-9]\\d{2,})\\s*분(?!(?:[가-힣]|\\s*(?:전|후|뒤|만|만에|안에|이내)))");
+    private static final Pattern EXPLICIT_LOOP_RE = Pattern.compile(
+            "(?i)(?:반복|한곡\\s*반복|무한\\s*반복|loop|repeat)");
+    private static final Pattern HOUR_DURATION_RE = Pattern.compile(
+            "(?i)(?:^|\\D)\\d+\\s*(?:시간|hours?|hrs?)(?![가-힣A-Za-z])");
     private static final Pattern LOOP_RE = Pattern.compile(
             "(?i)(?:\\d+\\s*시간|\\d+\\s*hours?|1\\s*hr|반복|loop|repeat|한곡\\s*반복|무한\\s*반복)");
+    private static final Pattern PLUS_MEDLEY_SPLIT = Pattern.compile("\\s+[+＋]\\s+");
     private static final Pattern LOOP_NOISE_STRIP = Pattern.compile(
             "(?i)(?:【[^】]*】|\\[[^\\]]*(?:시간|hour|반복|loop|repeat|가사|lyric)[^\\]]*\\]|"
                     + "\\([^)]*(?:시간|hour|반복|loop|repeat)[^)]*\\)|"
@@ -90,7 +99,12 @@ public final class LrclibLyrics {
     private static final String QUOTE_OPEN = "'\"‘“「『《";
     private static final String QUOTE_CLOSE = "'\"’”」』》";
     private static final Pattern BRACKET_PAIR = Pattern.compile("[\\[(【]([^\\])】]{1,80})[\\])】]");
-    private static final Pattern SEP_OUTSIDE = Pattern.compile("\\s+(?:[-–—_|｜ㅣ/]|::)\\s+|\\s*[:|｜ㅣ]\\s+");
+    private static final Pattern SEP_OUTSIDE = Pattern.compile(
+            "\\s+(?:[-–—_|｜ㅣ/]|::)\\s+|\\s+[-–—]|[-–—]\\s+|\\s*[:|｜ㅣ]\\s+");
+    private static final Pattern INLINE_KO_EN = Pattern.compile(
+            "^([가-힣][가-힣0-9\\s'’!?,.~]*?)\\s+([A-Za-z][A-Za-z0-9\\s'’!?,.&\\-]*)$");
+    private static final Pattern INLINE_EN_KO = Pattern.compile(
+            "^([A-Za-z][A-Za-z0-9\\s'’!?,.&\\-]*?)\\s+([가-힣][가-힣0-9\\s'’!?,.~]*)$");
     private static final Pattern DECOR = Pattern.compile("[\\[\\]()【】《》『』「」\"“”★☆♪♫♬♡♥•·]+");
     private static final Pattern OUTER_APOS = Pattern.compile("(?<![\\p{L}\\p{N}])['‘’]|['‘’](?![\\p{L}\\p{N}])");
     private static final Pattern NORM_ALNUM = Pattern.compile("[^a-z0-9가-힣]");
@@ -201,7 +215,56 @@ public final class LrclibLyrics {
     /** Returns true when the video title looks like a compilation, killing voice, playlist, or medley. */
     public static boolean isCompilationTitle(String rawTitle) {
         if (rawTitle == null || rawTitle.trim().isEmpty()) return false;
-        return COMPILATION_RE.matcher(nfkc(rawTitle)).find();
+        String t = nfkc(rawTitle);
+        if (COMPILATION_RE.matcher(t).find()) return true;
+        if (MULTI_SONG_COUNT_RE.matcher(t).find()) return true;
+        return LONG_MINUTES_RE.matcher(t).find();
+    }
+
+    /**
+     * Returns true when the track looks like a multi-song mashup/medley (e.g. {@code "Magnetic + Cherish"})
+     * or a compilation/playlist upload (e.g. {@code "7곡 ... 26분"}, {@code "모음"}, {@code "playlist"},
+     * or {@code "1시간"} without explicit single-song loop markers).
+     * Avoids matching artist collabs ({@code "IU + Suga - Eight"}), bracketed tags ({@code "[Eng + Kor]"}),
+     * {@code feat.}/{@code &}, short tokens like {@code "A+"} / {@code "1 + 1"},
+     * short single-song durations ({@code "1분"}, {@code "3분"}, {@code "10분"}),
+     * or explicit single-song loops ({@code "【1시간】 ... 반복"}).
+     */
+    public static boolean isMultiSongTitle(String rawTitle) {
+        return isMultiSongTitle(rawTitle, "");
+    }
+
+    public static boolean isMultiSongTitle(String rawTitle, String rawArtist) {
+        if (rawTitle == null || rawTitle.trim().isEmpty()) {
+            return false;
+        }
+        String t = nfkc(rawTitle);
+        if (isCompilationTitle(t)) {
+            return true;
+        }
+        if (HOUR_DURATION_RE.matcher(t).find() && !EXPLICIT_LOOP_RE.matcher(t).find()) {
+            return true;
+        }
+        String[] norm = normalizeTrack(rawTitle, rawArtist);
+        String primaryTitle = norm[0];
+        if (primaryTitle == null || primaryTitle.isEmpty()) {
+            return false;
+        }
+        if (primaryTitle.indexOf('+') < 0 && primaryTitle.indexOf('＋') < 0) {
+            return false;
+        }
+        String[] parts = PLUS_MEDLEY_SPLIT.split(primaryTitle);
+        if (parts.length < 2) {
+            return false;
+        }
+        int validParts = 0;
+        for (String p : parts) {
+            String clean = stripSongNoise(p);
+            if (!clean.isEmpty() && !isChannelNoise(clean) && normKey(clean).length() >= 2) {
+                validParts++;
+            }
+        }
+        return validParts >= 2;
     }
 
     /** Returns true when the video title looks like a 1-hour loop/repeat upload. */
@@ -420,6 +483,50 @@ public final class LrclibLyrics {
         return null;
     }
 
+    private static List<String> expandInlineBilingualTitle(String title) {
+        List<String> out = new ArrayList<>();
+        if (title == null || title.trim().isEmpty()) {
+            return out;
+        }
+        String t = title.trim();
+        Matcher mKoEn = INLINE_KO_EN.matcher(t);
+        if (mKoEn.matches()) {
+            String ko = trimEdges(mKoEn.group(1));
+            String en = trimEdges(mKoEn.group(2));
+            if (normKey(ko).length() >= 2 && normKey(en).length() >= 2) {
+                out.add(ko);
+                out.add(en);
+                out.add(t);
+                return out;
+            }
+        }
+        Matcher mEnKo = INLINE_EN_KO.matcher(t);
+        if (mEnKo.matches()) {
+            String en = trimEdges(mEnKo.group(1));
+            String ko = trimEdges(mEnKo.group(2));
+            if (normKey(ko).length() >= 2 && normKey(en).length() >= 2) {
+                // Prefer Korean title first so LRCLIB matches Korean synced lyrics over romanized ones.
+                out.add(ko);
+                out.add(en);
+                out.add(t);
+                return out;
+            }
+        }
+        out.add(t);
+        return out;
+    }
+
+    private static boolean hasInlineBilingual(String s) {
+        if (s == null || s.trim().isEmpty()) return false;
+        String t = s.trim();
+        Matcher m1 = INLINE_KO_EN.matcher(t);
+        if (m1.matches() && normKey(m1.group(1)).length() >= 2 && normKey(m1.group(2)).length() >= 2) {
+            return true;
+        }
+        Matcher m2 = INLINE_EN_KO.matcher(t);
+        return m2.matches() && normKey(m2.group(1)).length() >= 2 && normKey(m2.group(2)).length() >= 2;
+    }
+
     public static Extracted extractCandidates(String rawTitle, String rawArtist) {
         String t0 = YT_SUFFIX.matcher(nfkc(rawTitle)).replaceAll("").trim();
         String cleanA = cleanArtistChannel(rawArtist);
@@ -462,15 +569,55 @@ public final class LrclibLyrics {
             }
         }
 
-        if (segMains.size() >= 2) {
+        boolean firstSegIsChannelPrefix = false;
+        if (segMains.size() >= 3) {
+            String normFirst = normKey(segMains.get(0));
+            firstSegIsChannelPrefix = !cleanA.isEmpty() && !normFirst.isEmpty() && normFirst.equals(normKey(cleanA));
+            boolean preferTailPair = firstSegIsChannelPrefix || hasInlineBilingual(segMains.get(2));
+            if (preferTailPair) {
+                List<String> aList = new ArrayList<>();
+                aList.add(segMains.get(1));
+                aList.addAll(segAlts.get(1));
+                addUniqueClean(artistCands, aList);
+
+                List<String> tList = new ArrayList<>();
+                tList.addAll(expandInlineBilingualTitle(segMains.get(2)));
+                tList.addAll(segAlts.get(2));
+                addUniqueClean(titleCands, tList);
+            } else {
+                List<String> aList = new ArrayList<>();
+                aList.add(segMains.get(0));
+                aList.addAll(segAlts.get(0));
+                aList.add(segMains.get(1));
+                aList.addAll(segAlts.get(1));
+                addUniqueClean(artistCands, aList);
+
+                List<String> tList = new ArrayList<>();
+                tList.addAll(expandInlineBilingualTitle(segMains.get(1)));
+                tList.addAll(segAlts.get(1));
+                tList.addAll(expandInlineBilingualTitle(segMains.get(2)));
+                tList.addAll(segAlts.get(2));
+                addUniqueClean(titleCands, tList);
+            }
+        } else if (segMains.size() == 2) {
+            String normCleanA = normKey(cleanA);
+            String normS0 = normKey(segMains.get(0));
+            String normS1 = normKey(segMains.get(1));
+            boolean reversedPair = !normCleanA.isEmpty()
+                    && !normS1.isEmpty()
+                    && !normS0.equals(normCleanA)
+                    && normS1.equals(normCleanA);
+            int artistIdx = reversedPair ? 1 : 0;
+            int titleIdx = reversedPair ? 0 : 1;
+
             List<String> aList = new ArrayList<>();
-            aList.add(segMains.get(0));
-            aList.addAll(segAlts.get(0));
+            aList.add(segMains.get(artistIdx));
+            aList.addAll(segAlts.get(artistIdx));
             addUniqueClean(artistCands, aList);
 
             List<String> tList = new ArrayList<>();
-            tList.add(segMains.get(1));
-            tList.addAll(segAlts.get(1));
+            tList.addAll(expandInlineBilingualTitle(segMains.get(titleIdx)));
+            tList.addAll(segAlts.get(titleIdx));
             addUniqueClean(titleCands, tList);
         } else if (segMains.size() == 1 && titleCands.isEmpty()) {
             List<String> tList = new ArrayList<>();
@@ -479,7 +626,7 @@ public final class LrclibLyrics {
             addUniqueClean(titleCands, tList);
         }
 
-        if (!cleanA.isEmpty()) {
+        if (!cleanA.isEmpty() && !firstSegIsChannelPrefix) {
             SplitBilingual aSplit = splitBilingual(cleanA);
             List<String> aItems = new ArrayList<>();
             aItems.add(aSplit.primary);
@@ -584,6 +731,7 @@ public final class LrclibLyrics {
 
         double tSim = maxSim(ext.titles, ctVars);
         double aSim = ext.artists.isEmpty() ? 0.0 : maxSim(ext.artists, caVars);
+        boolean swapped = false;
 
         if (!ext.artists.isEmpty() && !ext.titles.isEmpty()) {
             double tSwap = maxSim(ext.artists, ctVars);
@@ -591,6 +739,7 @@ public final class LrclibLyrics {
             if ((0.56 * tSwap + 0.34 * aSwap - 0.02) > (0.56 * tSim + 0.34 * aSim)) {
                 tSim = tSwap;
                 aSim = aSwap;
+                swapped = true;
             }
         }
 
@@ -616,7 +765,8 @@ public final class LrclibLyrics {
         double score;
         if (!ext.artists.isEmpty()) {
             score = 0.56 * tSim + 0.34 * aSim + (synced ? 0.08 : 0.0) + durBonus;
-            if (aSim < 0.25 && !ext.titles.isEmpty() && normKey(ext.titles.get(0)).length() <= 4) {
+            String matchedTitleRef = swapped ? ext.artists.get(0) : (ext.titles.isEmpty() ? "" : ext.titles.get(0));
+            if (aSim < 0.25 && !matchedTitleRef.isEmpty() && normKey(matchedTitleRef).length() <= 4) {
                 score -= 0.20;
             }
         } else {

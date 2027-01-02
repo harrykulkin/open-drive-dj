@@ -652,27 +652,37 @@ public class DjRemoteActivity extends Activity {
         };
         mainHandler.postDelayed(watchdog, ZERO_KEY_RESOLVE_WATCHDOG_MS);
         searchExecutor.execute(() -> {
-            String directUrl = "";
+            List<DjQueue.Item> candidates = Collections.emptyList();
             try {
-                directUrl = YouTubeZeroKeyResolver.resolveFirstWatchUrl(query);
+                candidates = YouTubeZeroKeyResolver.resolveVideoItems(
+                        query, YouTubeApiClient.DEFAULT_MAX_RESULTS);
             } catch (Throwable ignored) {
-                directUrl = "";
+                candidates = Collections.emptyList();
             }
-            final String resolvedUrl = directUrl;
+            final List<DjQueue.Item> resolvedCandidates = candidates;
             mainHandler.post(() -> {
                 mainHandler.removeCallbacks(watchdog);
                 if (isDestroyed() || isFinishing() || seq != searchSeq.get()) {
                     return;
                 }
                 sendBtn.setEnabled(true);
-                if (!resolvedUrl.isEmpty() && PlaybackRouter.isAllowedWatchUrl(resolvedUrl)) {
-                    LocalTasteStore.recordPlay(this, query);
-                    PlaybackRouter.playUrl(this, resolvedUrl, query, playbackCallback);
-                    appendDjBubble(getString(R.string.fb_launching_fmt, query), Color.rgb(74, 222, 128));
-                    scheduleQuickRefresh();
-                } else {
-                    openZeroKeySearchFallback(query);
+                if (!resolvedCandidates.isEmpty()) {
+                    DjQueue.shared().replaceWithFiltered(resolvedCandidates, query);
+                    DjQueue.Item first = DjQueue.shared().next();
+                    if (first == null) {
+                        first = resolvedCandidates.get(0);
+                        DjQueue.shared().markPlayed(first);
+                    }
+                    if (PlaybackRouter.isAllowedWatchUrl(first.watchUrl)) {
+                        String playTitle = first.title.isEmpty() ? query : first.title;
+                        LocalTasteStore.recordPlay(this, query);
+                        PlaybackRouter.playUrl(this, first.watchUrl, playTitle, playbackCallback);
+                        appendDjBubble(getString(R.string.fb_launching_fmt, playTitle), Color.rgb(74, 222, 128));
+                        scheduleQuickRefresh();
+                        return;
+                    }
                 }
+                openZeroKeySearchFallback(query);
             });
         });
     }
@@ -702,7 +712,7 @@ public class DjRemoteActivity extends Activity {
                     items.add(r.toQueueItem());
                 }
                 filtered = DjRemoteActionPlanner.filterCandidates(
-                        items, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                        items, YouTubeApiClient.DEFAULT_MAX_RESULTS, query);
             } catch (Throwable ignored) {
                 filtered = Collections.emptyList();
             }

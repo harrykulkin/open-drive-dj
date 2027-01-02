@@ -1,8 +1,11 @@
 package dev.opendrivedj;
 
+import dev.opendrivedj.dj.DjQueue;
 import dev.opendrivedj.dj.YouTubeZeroKeyResolver;
 import dev.opendrivedj.playback.PlaybackRouter;
 import org.junit.Test;
+
+import java.util.List;
 
 import static dev.opendrivedj.TestAssert.assertEquals;
 import static dev.opendrivedj.TestAssert.assertTrue;
@@ -14,6 +17,8 @@ public final class YouTubeZeroKeyResolverTest {
         handlesEmptyAndMalformedHtml();
         buildsValidatedWatchUrl();
         extractsVideoRendererFromLargeHtmlQuickly();
+        prefersSingleOverCompilationWhenRequested();
+        extractsMultipleFilteredUniqueVideoItemsForQueue();
     }
 
     @Test
@@ -39,6 +44,16 @@ public final class YouTubeZeroKeyResolverTest {
     @Test
     public void testExtractsVideoRendererFromLargeHtmlQuickly() {
         extractsVideoRendererFromLargeHtmlQuickly();
+    }
+
+    @Test
+    public void testPrefersSingleOverCompilationWhenRequested() {
+        prefersSingleOverCompilationWhenRequested();
+    }
+
+    @Test
+    public void testExtractsMultipleFilteredUniqueVideoItemsForQueue() {
+        extractsMultipleFilteredUniqueVideoItemsForQueue();
     }
 
     public static void extractsVideoRendererOverGenericId() {
@@ -84,5 +99,61 @@ public final class YouTubeZeroKeyResolverTest {
         long dtMs = (System.nanoTime() - t0) / 1_000_000L;
         assertEquals("DRdAgeHuL_g", id, "finds videoRenderer near 900KB");
         assertTrue(dtMs < 1000L, "extraction completes quickly (" + dtMs + "ms)");
+    }
+
+    public static void prefersSingleOverCompilationWhenRequested() {
+        String html = "<script>var ytInitialData = {"
+                + "\"a\":{\"videoRenderer\":{\"videoId\":\"COMP0000001\",\"title\":{\"runs\":[{\"text\":\"올페스 - 머무르 7곡 꿈꾸던 어른이 되었나요? 26분\"}]}}},"
+                + "\"b\":{\"videoRenderer\":{\"videoId\":\"SHORT000001\",\"title\":{\"runs\":[{\"text\":\"올페스 #shorts\"}]}}},"
+                + "\"c\":{\"videoRenderer\":{\"videoId\":\"SINGLE00001\",\"title\":{\"runs\":[{\"text\":\"올페스 - 머무르 (Official Audio)\"}]}}}"
+                + "};</script>";
+        assertEquals("SINGLE00001",
+                YouTubeZeroKeyResolver.extractFirstVideoId(html, true),
+                "skips compilation and shorts to pick single");
+        assertEquals("COMP0000001",
+                YouTubeZeroKeyResolver.extractFirstVideoId(html, false),
+                "preserves first videoRenderer when compilation allowed");
+
+        String onlyComp = "{\"a\":{\"videoRenderer\":{\"videoId\":\"COMP0000001\",\"title\":{\"runs\":[{\"text\":\"올페스 7곡 26분\"}]}}}}";
+        assertEquals("COMP0000001",
+                YouTubeZeroKeyResolver.extractFirstVideoId(onlyComp, true),
+                "falls back to compilation when no single exists");
+    }
+
+    public static void extractsMultipleFilteredUniqueVideoItemsForQueue() {
+        String html = "<script>var ytInitialData = {"
+                + "\"a\":{\"videoRenderer\":{\"videoId\":\"COMP0000001\",\"title\":{\"runs\":[{\"text\":\"머무르 모음 7곡 26분\"}]}}},"
+                + "\"b\":{\"videoRenderer\":{\"videoId\":\"SHORT000001\",\"title\":{\"runs\":[{\"text\":\"머무르 #shorts\"}]}}},"
+                + "\"c\":{\"videoRenderer\":{\"videoId\":\"TEAS0000001\",\"title\":{\"runs\":[{\"text\":\"머무르 MV Teaser\"}]}}},"
+                + "\"d\":{\"videoRenderer\":{\"videoId\":\"SING0000001\",\"title\":{\"runs\":[{\"text\":\"MEOMURU (머무르) - 꿈꾸던 어른이 되었나요?\"}]}}},"
+                + "\"e\":{\"videoRenderer\":{\"videoId\":\"SING0000001\",\"title\":{\"runs\":[{\"text\":\"MEOMURU (머무르) - 꿈꾸던 어른이 되었나요? dup\"}]}}},"
+                + "\"f\":{\"videoRenderer\":{\"videoId\":\"SING0000002\",\"title\":{\"runs\":[{\"text\":\"meomuru (머무르) - 꿈꾸던 어른이 되었나요?\"}]}}},"
+                + "\"g\":{\"videoRenderer\":{\"videoId\":\"SING0000003\",\"title\":{\"runs\":[{\"text\":\"머무르 - 밤의 조각\"}]}}},"
+                + "\"h\":{\"videoRenderer\":{\"videoId\":\"SING0000004\",\"title\":{\"runs\":[{\"text\":\"머무르 - 달빛 아래\"}]}}},"
+                + "\"i\":{\"videoRenderer\":{\"videoId\":\"SING0000005\",\"title\":{\"runs\":[{\"text\":\"머무르 - 지나가는 바람\"}]}}}"
+                + "};</script>";
+
+        List<DjQueue.Item> singleFirst = YouTubeZeroKeyResolver.extractVideoItems(html, 8, true);
+        assertEquals(5, singleFirst.size(), "4 unique singles + 1 deferred compilation");
+        assertEquals("SING0000001", singleFirst.get(0).videoId, "first single");
+        assertEquals("SING0000003", singleFirst.get(1).videoId, "second unique single (dup title skipped)");
+        assertEquals("SING0000004", singleFirst.get(2).videoId, "third single");
+        assertEquals("SING0000005", singleFirst.get(3).videoId, "fourth single");
+        assertEquals("COMP0000001", singleFirst.get(4).videoId, "compilation deferred to end");
+
+        DjQueue q = new DjQueue();
+        q.replaceWithFiltered(singleFirst, "머무르");
+        assertEquals("SING0000001", q.next().videoId, "plays first single");
+        assertTrue(q.hasNext(), "queue has remaining tracks after starting first song");
+        assertEquals(4, q.size(), "4 upcoming tracks remain in DjQueue");
+
+        List<DjQueue.Item> compAllowed = YouTubeZeroKeyResolver.extractVideoItems(html, 3, false);
+        assertEquals(3, compAllowed.size(), "capped at maxItems=3");
+        assertEquals("COMP0000001", compAllowed.get(0).videoId, "compilation kept first when requested");
+        assertEquals("SING0000001", compAllowed.get(1).videoId, "single follows");
+        assertEquals("SING0000003", compAllowed.get(2).videoId, "dup id/title skipped");
+
+        assertEquals(0, YouTubeZeroKeyResolver.extractVideoItems("", 8, true).size(), "empty html");
+        assertEquals(0, YouTubeZeroKeyResolver.extractVideoItems(html, 0, true).size(), "zero maxItems");
     }
 }

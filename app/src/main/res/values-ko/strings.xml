@@ -127,6 +127,7 @@
     <string name="karaoke_searching">가사 검색 중...</string>
     <string name="lyrics_loading">♪ 가사 불러오는 중...</string>
     <string name="lyrics_not_found">싱크 가사를 찾지 못했습니다</string>
+    <string name="lyrics_not_found_mashup">합본/메들리 곡은 단곡 가사를 지원하지 않습니다</string>
     <string name="lyrics_status_searching">가사 검색 중...</string>
     <string name="lyrics_status_unavailable">가사 없음</string>
     <string name="lyrics_status_synced">싱크 가사</string>

@@ -6,6 +6,7 @@ import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -73,12 +74,14 @@ public final class FullscreenKaraokeView extends LinearLayout {
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setText(ctx.getString(R.string.karaoke_title));
 
         statusView = new TextView(ctx);
         statusView.setTextColor(Color.rgb(148, 163, 184));
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusView.setSingleLine(true);
+        statusView.setEllipsize(TextUtils.TruncateAt.END);
         statusView.setText(ctx.getString(R.string.karaoke_waiting));
 
         meta.addView(titleView);
@@ -97,7 +100,7 @@ public final class FullscreenKaraokeView extends LinearLayout {
         LinearLayout stage = new LinearLayout(ctx);
         stage.setOrientation(VERTICAL);
         stage.setGravity(Gravity.CENTER);
-        stage.setPadding((int) (16 * dp), (int) (10 * dp), (int) (16 * dp), (int) (10 * dp));
+        stage.setPadding((int) (16 * dp), (int) (8 * dp), (int) (16 * dp), (int) (8 * dp));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.rgb(15, 22, 38));
         bg.setCornerRadius(18 * dp);
@@ -109,16 +112,20 @@ public final class FullscreenKaraokeView extends LinearLayout {
         prevView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         prevView.setGravity(Gravity.CENTER);
         prevView.setMaxLines(2);
+        prevView.setEllipsize(TextUtils.TruncateAt.END);
+        prevView.setAutoSizeTextTypeUniformWithConfiguration(13, 22, 1, TypedValue.COMPLEX_UNIT_SP);
         prevView.setClickable(true);
         prevView.setOnClickListener(v -> listener.onLineTap(-1));
 
         curView = new TextView(ctx);
         curView.setTextColor(Color.rgb(124, 231, 255));
-        curView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 42);
+        curView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 38);
         curView.setTypeface(Typeface.DEFAULT_BOLD);
         curView.setGravity(Gravity.CENTER);
         curView.setMaxLines(2);
-        curView.setPadding(0, (int) (14 * dp), 0, (int) (14 * dp));
+        curView.setEllipsize(TextUtils.TruncateAt.END);
+        curView.setAutoSizeTextTypeUniformWithConfiguration(18, 38, 1, TypedValue.COMPLEX_UNIT_SP);
+        curView.setPadding(0, (int) (6 * dp), 0, (int) (6 * dp));
         curView.setText(ctx.getString(R.string.karaoke_searching));
         curView.setClickable(true);
         curView.setOnClickListener(v -> listener.onLineTap(0));
@@ -128,12 +135,14 @@ public final class FullscreenKaraokeView extends LinearLayout {
         nextView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         nextView.setGravity(Gravity.CENTER);
         nextView.setMaxLines(2);
+        nextView.setEllipsize(TextUtils.TruncateAt.END);
+        nextView.setAutoSizeTextTypeUniformWithConfiguration(13, 24, 1, TypedValue.COMPLEX_UNIT_SP);
         nextView.setClickable(true);
         nextView.setOnClickListener(v -> listener.onLineTap(1));
 
-        stage.addView(prevView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        stage.addView(curView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        stage.addView(nextView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        stage.addView(prevView, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+        stage.addView(curView, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 2.2f));
+        stage.addView(nextView, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1.1f));
 
         LayoutParams stageLp = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
         stageLp.topMargin = (int) (10 * dp);

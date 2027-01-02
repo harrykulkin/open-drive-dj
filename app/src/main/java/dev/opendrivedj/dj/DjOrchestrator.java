@@ -154,17 +154,27 @@ public final class DjOrchestrator {
                 String baseQuery = intent.query.isEmpty() ? utterance : intent.query;
                 String query = resolveQueryWithTaste(baseQuery, favs);
 
-                // Zero-Key Onboarding: resolve first watch URL directly for browser/YouTube targets,
+                // Zero-Key Onboarding: resolve queue candidates directly for browser/YouTube targets,
                 // falling back to search results page on network/parse failure.
                 String ytKey = SecureSettingsStore.getYouTubeApiKey(app);
                 if (ytKey.isEmpty()) {
                     PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
                     if (target != PlayerTarget.YOUTUBE_MUSIC && target != PlayerTarget.SPOTIFY) {
-                        String directUrl = YouTubeZeroKeyResolver.resolveFirstWatchUrl(query);
-                        if (!directUrl.isEmpty() && PlaybackRouter.isAllowedWatchUrl(directUrl)) {
-                            LocalTasteStore.recordPlay(app, query);
-                            PlaybackRouter.playUrl(app, directUrl, query, overlayCallback(app));
-                            return new Outcome(app.getString(R.string.dj_reply_playing_fmt, query), true);
+                        List<DjQueue.Item> candidates = YouTubeZeroKeyResolver.resolveVideoItems(
+                                query, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                        if (!candidates.isEmpty()) {
+                            DjQueue.shared().replaceWithFiltered(candidates, query);
+                            DjQueue.Item first = DjQueue.shared().next();
+                            if (first == null) {
+                                first = candidates.get(0);
+                                DjQueue.shared().markPlayed(first);
+                            }
+                            if (PlaybackRouter.isAllowedWatchUrl(first.watchUrl)) {
+                                String playTitle = first.title.isEmpty() ? query : first.title;
+                                LocalTasteStore.recordPlay(app, query);
+                                PlaybackRouter.playUrl(app, first.watchUrl, playTitle, overlayCallback(app));
+                                return new Outcome(app.getString(R.string.dj_reply_playing_fmt, playTitle), true);
+                            }
                         }
                     }
                     boolean launched = PlaybackRouter.playSearchIntent(app, query);
@@ -208,7 +218,7 @@ public final class DjOrchestrator {
                 for (YouTubeApiClient.SearchResult r : combinedResults) {
                     queueItems.add(r.toQueueItem());
                 }
-                DjQueue.shared().replaceWithFiltered(queueItems);
+                DjQueue.shared().replaceWithFiltered(queueItems, query);
                 DjQueue.Item first = DjQueue.shared().next();
                 if (first == null) {
                     YouTubeApiClient.SearchResult rawFirst = combinedResults.get(0);

@@ -9,10 +9,15 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Browser;
 import android.provider.MediaStore;
+import android.util.Log;
+import android.widget.Toast;
 
+import dev.opendrivedj.R;
 import dev.opendrivedj.assist.BrowserUnmuteHook;
 import dev.opendrivedj.dj.DjQueue;
+import dev.opendrivedj.overlay.LyricsOverlayManager;
 import dev.opendrivedj.overlay.LyricsTracker;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
@@ -27,6 +32,7 @@ import java.util.regex.Pattern;
  * and {@code relaunchLast} recovery.
  */
 public final class PlaybackRouter {
+    private static final String TAG = "OpenDriveDJ";
     private static final Pattern WATCH_URL = Pattern.compile(
             "^https://www\\.youtube\\.com/watch\\?v=([A-Za-z0-9_-]{11})(?:&list=RD[A-Za-z0-9_-]{11})?(?:&autoplay=1)?$");
     private static Handler mainHandler;
@@ -132,10 +138,11 @@ public final class PlaybackRouter {
         return true;
     }
 
-    public static void playUrl(Context ctx, String url, String title, Callback cb) {
+    public static boolean playUrl(Context ctx, String url, String title, Callback cb) {
         if (!isAllowedWatchUrl(url)) {
+            Log.w(TAG, "playUrl skipped unsupported url pkg=" + (ctx == null ? "?" : ctx.getPackageName()));
             if (cb != null) cb.onLog("Skipped unsupported URL");
-            return;
+            return false;
         }
         String videoId = extractVideoId(url);
         Context app = ctx.getApplicationContext();
@@ -156,22 +163,42 @@ public final class PlaybackRouter {
         if (target != PlayerTarget.ANY_ACTIVE && !target.packageName.isEmpty()) {
             i.setPackage(target.packageName);
         }
+        if (target == PlayerTarget.BRAVE) {
+            i.putExtra(Browser.EXTRA_APPLICATION_ID, app.getPackageName());
+            if (LyricsOverlayManager.isFullscreenShowing()) {
+                Log.i(TAG, "playUrl hiding fullscreen overlay for Brave unmute pkg=" + app.getPackageName());
+                LyricsOverlayManager.hideForLaunch(app);
+            }
+        }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             app.startActivity(i);
+            Log.i(TAG, "playUrl launched pkg=" + app.getPackageName()
+                    + " target=" + target.packageName
+                    + " videoId=" + videoId
+                    + " queueRemaining=" + DjQueue.shared().size());
             if (cb != null) cb.onLog("Launched " + (title == null ? url : title));
         } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "playUrl target missing pkg=" + app.getPackageName() + " target=" + target.packageName);
             if (cb != null) cb.onLog("Target player not installed: " + target.displayName);
-            return;
+            return false;
         } catch (RuntimeException e) {
-            if (cb != null) cb.onLog("Launch failed: " + e.getClass().getSimpleName());
-            return;
+            Log.e(TAG, "playUrl failed pkg=" + app.getPackageName()
+                    + " videoId=" + videoId
+                    + " err=" + e.getClass().getSimpleName() + ": " + e.getMessage());
+            if (cb != null) {
+                cb.onLog("Launch failed: " + e.getClass().getSimpleName());
+            } else {
+                Toast.makeText(app, "Launch failed: " + e.getClass().getSimpleName(), Toast.LENGTH_SHORT).show();
+            }
+            return false;
         }
 
         if (target == PlayerTarget.BRAVE && BrowserUnmuteHook.isAvailable()) {
             BrowserUnmuteHook.arm(12_000L);
         }
         pollPlayback(app, target, gen, beforeTitle, videoId, 0, false, cb);
+        return true;
     }
 
     public static void setPlaying(Context ctx, boolean play) {
@@ -208,6 +235,11 @@ public final class PlaybackRouter {
         boolean hasSkipPrev = (actions & PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0;
         long posMs = trackCtx == null ? 0L : Math.max(0L, trackCtx.positionMs);
 
+        boolean isBrave = target == PlayerTarget.BRAVE
+                || (trackCtx != null && "com.brave.browser".equals(trackCtx.packageName));
+        String beforeTitle = trackCtx == null ? "" : trackCtx.title;
+        boolean hasQueueNext = DjQueue.shared().hasNext();
+        int queueSize = DjQueue.shared().size();
         boolean hasNativeNextFallback = c != null && (isPlaying || hasSkipNext);
         PlaybackSkipPolicy.Action decision = PlaybackSkipPolicy.resolve(
                 isPlaying,
@@ -215,15 +247,34 @@ public final class PlaybackRouter {
                 hasSkipPrev,
                 posMs,
                 forward,
-                DjQueue.shared().hasNext(),
+                hasQueueNext,
                 DjQueue.shared().historySize() > 0,
-                hasNativeNextFallback);
+                hasNativeNextFallback,
+                isBrave);
+        Log.i(TAG, "skipOrQueueFallback pkg=" + app.getPackageName()
+                + " forward=" + forward
+                + " decision=" + decision
+                + " isBrave=" + isBrave
+                + " hasSkipNext=" + hasSkipNext
+                + " hasQueueNext=" + hasQueueNext
+                + " queueSize=" + queueSize);
 
         try {
             switch (decision) {
                 case NATIVE_NEXT:
                     if (c != null) {
                         c.getTransportControls().skipToNext();
+                        if (isBrave && !hasSkipNext && !beforeTitle.isEmpty()) {
+                            main().postDelayed(() -> {
+                                ActiveTrackContext after = MediaSessionInspector.inspect(app, target);
+                                if (after != null && beforeTitle.equals(after.title)) {
+                                    Log.w(TAG, "skipToNext ignored by Brave pkg=" + app.getPackageName()
+                                            + " queueSize=" + DjQueue.shared().size());
+                                    Toast.makeText(app, R.string.dj_reply_no_next, Toast.LENGTH_SHORT).show();
+                                    if (cb != null) cb.onLog("No next track in queue (Brave ignored skipToNext)");
+                                }
+                            }, 1500L);
+                        }
                         return true;
                     }
                     return false;
@@ -236,16 +287,14 @@ public final class PlaybackRouter {
                 case QUEUE_NEXT: {
                     DjQueue.Item nextItem = DjQueue.shared().next();
                     if (nextItem != null) {
-                        playUrl(app, nextItem.watchUrl, nextItem.title, cb);
-                        return true;
+                        return playUrl(app, nextItem.watchUrl, nextItem.title, cb);
                     }
                     return false;
                 }
                 case QUEUE_PREV: {
                     DjQueue.Item prevItem = DjQueue.shared().previous();
                     if (prevItem != null) {
-                        playUrl(app, prevItem.watchUrl, prevItem.title, cb);
-                        return true;
+                        return playUrl(app, prevItem.watchUrl, prevItem.title, cb);
                     }
                     return false;
                 }

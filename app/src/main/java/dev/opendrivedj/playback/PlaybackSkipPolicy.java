@@ -48,7 +48,30 @@ public final class PlaybackSkipPolicy {
             boolean hasQueueNext,
             boolean hasQueuePrev,
             boolean hasNativeNextFallback) {
+        return resolve(
+                isPlaying, hasSkipNext, hasSkipPrev, positionMs, forward,
+                hasQueueNext, hasQueuePrev, hasNativeNextFallback, false);
+    }
+
+    /**
+     * Extended overload where {@code preferQueueForForward} prioritizes OpenDriveDJ's own
+     * {@code DjQueue} over {@code ACTION_SKIP_TO_NEXT} (e.g. Brave browser, where native
+     * skip-next may be ignored or jump to an unrelated YouTube autoplay item).
+     */
+    public static Action resolve(
+            boolean isPlaying,
+            boolean hasSkipNext,
+            boolean hasSkipPrev,
+            long positionMs,
+            boolean forward,
+            boolean hasQueueNext,
+            boolean hasQueuePrev,
+            boolean hasNativeNextFallback,
+            boolean preferQueueForForward) {
         if (forward) {
+            if (preferQueueForForward && hasQueueNext) {
+                return Action.QUEUE_NEXT;
+            }
             if (isPlaying && hasSkipNext) {
                 return Action.NATIVE_NEXT;
             }

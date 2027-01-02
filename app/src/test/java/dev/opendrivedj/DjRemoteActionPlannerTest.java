@@ -111,6 +111,16 @@ public final class DjRemoteActionPlannerTest {
         assertEquals(2, remaining.size(), "remaining after picking index 0");
         assertEquals("ccccccccccc", remaining.get(0).videoId, "next queued item");
         assertTrue(DjRemoteActionPlanner.remainingAfterSelection(filtered, 9).isEmpty(), "out of range");
+
+        List<DjQueue.Item> withComp = Arrays.asList(
+                new DjQueue.Item("comp0000001", "올페스 - 머무르 7곡 꿈꾸던 어른이 되었나요? 26분", "ch"),
+                new DjQueue.Item("single00001", "올페스 - 머무르 (Official Audio)", "ch")
+        );
+        List<DjQueue.Item> singleFirst = DjRemoteActionPlanner.filterCandidates(withComp, 8, "올페스 머무르");
+        assertEquals("single00001", singleFirst.get(0).videoId, "planner puts single before compilation");
+        assertEquals("comp0000001", singleFirst.get(1).videoId, "planner defers compilation");
+        List<DjQueue.Item> playlistKept = DjRemoteActionPlanner.filterCandidates(withComp, 8, "올페스 플레이리스트");
+        assertEquals("comp0000001", playlistKept.get(0).videoId, "planner keeps compilation first when requested");
     }
 
     public static void formatsTrackAndButtonLabels() {

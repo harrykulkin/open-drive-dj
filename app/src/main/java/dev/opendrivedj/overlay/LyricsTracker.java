@@ -29,6 +29,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
 
 /**
  * Independent lyrics tracking controller decoupled from overlay UI views.
@@ -45,9 +46,19 @@ public final class LyricsTracker {
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
+    private static final ExecutorService LYRICS_EXEC = Executors.newFixedThreadPool(2, daemonFactory("oddj-lyrics"));
+    private static final ExecutorService META_EXEC = Executors.newSingleThreadExecutor(daemonFactory("oddj-meta"));
+    private static final ExecutorService SYNC_EXEC = Executors.newFixedThreadPool(2, daemonFactory("oddj-sync"));
     private static final long TICK_MS = 200L;
     private static final long AUTO_HIDE_PAUSED_MS = 25_000L;
+
+    private static ThreadFactory daemonFactory(String name) {
+        return r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        };
+    }
 
     private static Context appCtx;
     private static UiListener uiListener;
@@ -122,11 +133,7 @@ public final class LyricsTracker {
                 if (STATE.setActiveVideoId(videoId)) {
                     activeMeta = null;
                     optionalCommentChapters = null;
-                    activeTrack = null;
-                    lastPrevLine = "";
-                    lastCurLine = "";
-                    lastNextLine = "";
-                    lastCombinedBadge = "";
+                    clearActiveTrackUiState();
                 }
             }
             pausedSinceMs = 0L;
@@ -168,7 +175,7 @@ public final class LyricsTracker {
             if (STATE.setActiveVideoId(videoId, previousTitle)) {
                 activeMeta = null;
                 optionalCommentChapters = null;
-                activeTrack = null;
+                clearActiveTrackUiState();
                 emitStatus();
             }
         });
@@ -227,6 +234,16 @@ public final class LyricsTracker {
         if (!activeMetaSyncKey.isEmpty() && !activeMetaSyncKey.equals(activeSyncKey)) {
             SyncOffsetStore.putOffset(appCtx, activeMetaSyncKey, offsetMs, SyncTimeline.SOURCE_MANUAL);
         }
+    }
+
+    private static void clearActiveTrackUiState() {
+        activeTrack = null;
+        resetSyncState();
+        activeBadge = "";
+        lastPrevLine = "";
+        lastCurLine = "";
+        lastNextLine = "";
+        lastCombinedBadge = "";
     }
 
     private static void resetSyncState() {
@@ -313,8 +330,14 @@ public final class LyricsTracker {
             l.onLyrics("", appCtx != null ? appCtx.getString(R.string.lyrics_loading) : "♪ Loading lyrics...", "", activeBadge);
         } else if (!STATE.getActiveTrackKey().isEmpty()
                 && !displayTitle.isEmpty() && !"OpenDriveDJ".equals(displayTitle)) {
+            int msgRes = LrclibLyrics.isMultiSongTitle(displayTitle, "")
+                    ? R.string.lyrics_not_found_mashup
+                    : R.string.lyrics_not_found;
             l.onLyrics("", "♪ " + displayTitle,
-                    appCtx != null ? appCtx.getString(R.string.lyrics_not_found) : "Synced lyrics not found",
+                    appCtx != null ? appCtx.getString(msgRes)
+                            : (msgRes == R.string.lyrics_not_found_mashup
+                                    ? "Lyrics unavailable for medley/mashup tracks"
+                                    : "Synced lyrics not found"),
                     activeBadge);
         }
     }
@@ -330,7 +353,7 @@ public final class LyricsTracker {
         }
         String srcTag = localizeSyncSource(syncSource);
         String offTag;
-        if (offsetMs == 0L && activeOffTopicSegments.isEmpty()) {
+        if (activeTrack == null || (offsetMs == 0L && activeOffTopicSegments.isEmpty())) {
             offTag = "";
         } else if (offsetMs == 0L) {
             offTag = appCtx != null
@@ -361,7 +384,7 @@ public final class LyricsTracker {
             String normTitle,
             long videoDurationMs,
             LrclibLyrics.Track track) {
-        EXEC.execute(() -> {
+        SYNC_EXEC.execute(() -> {
             String effectiveVid = SyncTimeline.isValidVideoId(knownVideoId) ? knownVideoId.trim() : "";
             // Reuse YouTubeZeroKeyResolver (O(N), cached, short timeout) for external MediaSession tracks.
             if (effectiveVid.isEmpty() && !normTitle.isEmpty()) {
@@ -516,10 +539,21 @@ public final class LyricsTracker {
                 vid = "";
                 activeMeta = null;
                 optionalCommentChapters = null;
-                activeTrack = null;
+                clearActiveTrackUiState();
+                emitStatus();
             }
 
             long nowTickMs = SystemClock.elapsedRealtime();
+            if (STATE.resetIfFetchStalled(nowTickMs)) {
+                emitStatus();
+                UiListener stalledListener = uiListener;
+                if (stalledListener != null) {
+                    int msgRes = LrclibLyrics.isMultiSongTitle(title, artist)
+                            ? R.string.lyrics_not_found_mashup
+                            : R.string.lyrics_not_found;
+                    stalledListener.onLyrics("", "♪ " + displayTitle, appCtx.getString(msgRes), activeBadge);
+                }
+            }
             boolean isCompilation = LrclibLyrics.isCompilationTitle(title);
 
             // Enrich videoId metadata once for chapters (1 quota unit, cached).
@@ -528,7 +562,7 @@ public final class LyricsTracker {
                 enriching = true;
                 final String fVid = vid;
                 final String fKey = ytKey;
-                EXEC.execute(() -> {
+                META_EXEC.execute(() -> {
                     YouTubeMetaEnricher.VideoMeta meta = YouTubeMetaEnricher.enrich(fKey, fVid);
                     MAIN.post(() -> {
                         enriching = false;
@@ -555,7 +589,7 @@ public final class LyricsTracker {
                 fetchingComments = true;
                 final String fVid = vid;
                 final String fKey = ytKey;
-                EXEC.execute(() -> {
+                META_EXEC.execute(() -> {
                     List<DescriptionChapterParser.Chapter> parsed = CommentTracklistParser.fetchAndParse(fKey, fVid);
                     MAIN.post(() -> {
                         fetchingComments = false;
@@ -604,8 +638,8 @@ public final class LyricsTracker {
             activeBadge = chapterBadge;
 
             String trackKey = title + "|" + artist + "|" + vid + (chapterActive ? "|ch" : "");
-            if (!title.isEmpty() && !trackKey.equals(STATE.getActiveTrackKey()) && !STATE.isFetching()) {
-                final int myGen = STATE.beginFetch(trackKey);
+            if (!title.isEmpty() && !trackKey.equals(STATE.getActiveTrackKey())) {
+                final int myGen = STATE.beginFetch(trackKey, nowTickMs);
                 activeTrack = null;
                 resetSyncState();
                 final int mySyncGen = syncGen;
@@ -635,8 +669,10 @@ public final class LyricsTracker {
                 final long fDur = durationMs;
                 final Context fCtx = appCtx;
                 final boolean allowFallback = SecureSettingsStore.isFallbackLyricsProvidersEnabled(appCtx);
-                EXEC.execute(() -> {
-                    LrclibLyrics.Track fetched = LrclibFetcher.fetch(fTitle, fArtist, fDur, allowFallback);
+                final boolean isMashup = LrclibLyrics.isMultiSongTitle(fTitle, fArtist);
+                LYRICS_EXEC.execute(() -> {
+                    LrclibLyrics.Track fetched = LrclibFetcher.fetch(
+                            fTitle, fArtist, fDur, allowFallback, () -> !STATE.isCurrentFetch(myGen));
                     MAIN.post(() -> {
                         if (!STATE.completeFetch(myGen)) {
                             return;
@@ -650,7 +686,8 @@ public final class LyricsTracker {
                         emitStatus();
                         UiListener l2 = uiListener;
                         if (fetched == null && l2 != null) {
-                            l2.onLyrics("", "♪ " + displayTitle, fCtx.getString(R.string.lyrics_not_found), activeBadge);
+                            int msgRes = isMashup ? R.string.lyrics_not_found_mashup : R.string.lyrics_not_found;
+                            l2.onLyrics("", "♪ " + displayTitle, fCtx.getString(msgRes), activeBadge);
                             return;
                         }
                         if (fetched != null && fetched.synced && !fetched.lines.isEmpty()) {
