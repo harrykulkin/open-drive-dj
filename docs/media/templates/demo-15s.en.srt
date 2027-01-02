@@ -1,0 +1,19 @@
+1
+00:00:00,000 --> 00:00:02,000
+Ad-free voice DJ
+in Android Auto
+
+2
+00:00:02,000 --> 00:00:08,000
+Ask by voice — hands-free
+(Real car head unit)
+
+3
+00:00:08,000 --> 00:00:12,000
+Instant ad-free playback!
+Steering-wheel skip works
+
+4
+00:00:12,000 --> 00:00:15,000
+Live synced karaoke lyrics
+Free & FOSS · open-drive-dj

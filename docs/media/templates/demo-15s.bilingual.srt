@@ -1,0 +1,19 @@
+1
+00:00:00,000 --> 00:00:02,000
+광고 없이 차에서 음성 DJ
+Ad-free voice DJ in car
+
+2
+00:00:02,000 --> 00:00:08,000
+음성으로 바로 곡 요청 (실차)
+Hands-free voice song request
+
+3
+00:00:08,000 --> 00:00:12,000
+광고 없이 즉시 재생 시작!
+Instant ad-free playback!
+
+4
+00:00:12,000 --> 00:00:15,000
+실시간 가사 · 오픈소스 무료
+Synced lyrics · open-drive-dj
