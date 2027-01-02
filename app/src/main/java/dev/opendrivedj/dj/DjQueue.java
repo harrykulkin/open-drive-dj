@@ -169,6 +169,71 @@ public final class DjQueue {
         return added;
     }
 
+    public synchronized int enqueueRadioMix(List<Item> candidates, String seedVideoId) {
+        if (candidates == null || candidates.isEmpty()) {
+            return 0;
+        }
+        Set<String> seenIds = new HashSet<>();
+        Set<String> seenTitles = new HashSet<>();
+        String seed = seedVideoId == null ? "" : seedVideoId.trim();
+        if (!seed.isEmpty()) {
+            seenIds.add(seed);
+        }
+        if (current != null) {
+            seenIds.add(current.videoId);
+            String tk = normalizeTitleKey(current.title);
+            if (!tk.isEmpty()) seenTitles.add(tk);
+        }
+        for (Item it : history) {
+            seenIds.add(it.videoId);
+            String tk = normalizeTitleKey(it.title);
+            if (!tk.isEmpty()) seenTitles.add(tk);
+        }
+        for (Item it : upcoming) {
+            seenIds.add(it.videoId);
+            String tk = normalizeTitleKey(it.title);
+            if (!tk.isEmpty()) seenTitles.add(tk);
+        }
+        List<Item> deferredCompilations = new ArrayList<>();
+        int added = 0;
+        for (Item it : candidates) {
+            if (upcoming.size() >= maxUpcoming) {
+                break;
+            }
+            if (it == null || it.videoId.length() != 11 || isFilteredOut(it.title)) {
+                continue;
+            }
+            if (isCompilationItem(it.title)) {
+                deferredCompilations.add(it);
+                continue;
+            }
+            String tKey = normalizeTitleKey(it.title);
+            if (!seenIds.add(it.videoId)) {
+                continue;
+            }
+            if (!tKey.isEmpty() && !seenTitles.add(tKey)) {
+                continue;
+            }
+            upcoming.addLast(it);
+            added++;
+        }
+        for (Item it : deferredCompilations) {
+            if (upcoming.size() >= maxUpcoming) {
+                break;
+            }
+            String tKey = normalizeTitleKey(it.title);
+            if (!seenIds.add(it.videoId)) {
+                continue;
+            }
+            if (!tKey.isEmpty() && !seenTitles.add(tKey)) {
+                continue;
+            }
+            upcoming.addLast(it);
+            added++;
+        }
+        return added;
+    }
+
     public synchronized Item next() {
         if (upcoming.isEmpty()) {
             return null;

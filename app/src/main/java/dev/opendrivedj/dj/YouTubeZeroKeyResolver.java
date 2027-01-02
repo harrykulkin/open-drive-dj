@@ -3,6 +3,7 @@ package dev.opendrivedj.dj;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -27,9 +28,13 @@ import java.util.regex.Pattern;
  */
 public final class YouTubeZeroKeyResolver {
     private static final String SEARCH_PAGE_URL = "https://www.youtube.com/results?search_query=";
+    private static final String INNERTUBE_NEXT_URL =
+            "https://www.youtube.com/youtubei/v1/next?prettyPrint=false";
     private static final int CONNECT_TIMEOUT_MS = 2500;
     private static final int READ_TIMEOUT_MS = 3000;
+    private static final int NEXT_READ_TIMEOUT_MS = 4500;
     private static final long MAX_WALL_TIMEOUT_NS = 3_500_000_000L;
+    private static final long NEXT_MAX_WALL_TIMEOUT_NS = 5_000_000_000L;
     private static final int MAX_HTML_CHARS = 1_800_000;
     private static final int OVERLAP_CHARS = 128;
     private static final String DESKTOP_UA =
@@ -38,10 +43,20 @@ public final class YouTubeZeroKeyResolver {
 
     private static final Pattern VIDEO_RENDERER_ID_PATTERN = Pattern.compile(
             "\"videoRenderer\"\\s*:\\s*\\{\\s*\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"");
+    private static final Pattern PANEL_VIDEO_RENDERER_PATTERN = Pattern.compile(
+            "\"playlistPanelVideoRenderer\"\\s*:\\s*\\{");
+    private static final Pattern RENDERER_VIDEO_ID_PATTERN = Pattern.compile(
+            "\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"");
     private static final Pattern RENDERER_RUNS_TITLE_PATTERN = Pattern.compile(
             "\"title\"\\s*:\\s*\\{\\s*\"runs\"\\s*:\\s*\\[\\s*\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+    private static final Pattern RENDERER_SIMPLE_TITLE_PATTERN = Pattern.compile(
+            "\"title\"\\s*:\\s*\\{\\s*\"simpleText\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Pattern RENDERER_PLAIN_TITLE_PATTERN = Pattern.compile(
             "\"title\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+    private static final Pattern RENDERER_BYLINE_RUNS_PATTERN = Pattern.compile(
+            "\"shortBylineText\"\\s*:\\s*\\{\\s*\"runs\"\\s*:\\s*\\[\\s*\\{\\s*\"text\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+    private static final Pattern SELECTED_TRUE_PATTERN = Pattern.compile(
+            "\"selected\"\\s*:\\s*true\\b");
     private static final Pattern FALLBACK_VIDEO_ID_PATTERN = Pattern.compile(
             "\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"");
     private static final Pattern VALID_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{11}$");
@@ -168,6 +183,190 @@ public final class YouTubeZeroKeyResolver {
             }
         }
         return singles;
+    }
+
+    /**
+     * Extracts up to {@code maxItems} upcoming tracks from YouTube Innertube
+     * {@code /youtubei/v1/next} ({@code playlistId = "RD" + seedVideoId}) JSON.
+     * Skips {@code seedVideoId}, currently selected items, shorts/teasers, and duplicates;
+     * defers compilations behind single tracks.
+     */
+    public static List<DjQueue.Item> extractRadioMixItems(String json, String seedVideoId, int maxItems) {
+        if (json == null || json.isEmpty() || maxItems <= 0) {
+            return Collections.emptyList();
+        }
+        String seed = seedVideoId == null ? "" : seedVideoId.trim();
+        List<DjQueue.Item> singles = new ArrayList<>();
+        List<DjQueue.Item> compilations = new ArrayList<>();
+        Set<String> seenIds = new HashSet<>();
+        Set<String> seenTitles = new HashSet<>();
+        if (!seed.isEmpty()) {
+            seenIds.add(seed);
+        }
+
+        Matcher m = PANEL_VIDEO_RENDERER_PATTERN.matcher(json);
+        while (m.find()) {
+            int objStart = m.end() - 1;
+            int objEnd = findMatchingBrace(json, objStart, 16_384);
+            if (objEnd <= objStart) {
+                continue;
+            }
+            String block = json.substring(objStart, objEnd);
+            if (SELECTED_TRUE_PATTERN.matcher(block).find()) {
+                continue;
+            }
+            Matcher idM = RENDERER_VIDEO_ID_PATTERN.matcher(block);
+            if (!idM.find()) {
+                continue;
+            }
+            String id = idM.group(1);
+            if (!VALID_ID_PATTERN.matcher(id).matches() || seenIds.contains(id)) {
+                continue;
+            }
+            String title = extractPanelTitle(block);
+            if (title.isEmpty() || DjQueue.isFilteredOut(title)) {
+                continue;
+            }
+            String titleKey = normalizeTitleKey(title);
+            if (!titleKey.isEmpty() && seenTitles.contains(titleKey)) {
+                continue;
+            }
+            seenIds.add(id);
+            if (!titleKey.isEmpty()) {
+                seenTitles.add(titleKey);
+            }
+            String artist = extractBylineArtist(block);
+            DjQueue.Item item = new DjQueue.Item(id, title, artist);
+            if (DjQueue.isCompilationItem(title)) {
+                compilations.add(item);
+            } else {
+                singles.add(item);
+                if (singles.size() >= maxItems) {
+                    return singles;
+                }
+            }
+        }
+        if (singles.size() < maxItems && !compilations.isEmpty()) {
+            int need = maxItems - singles.size();
+            for (int i = 0; i < compilations.size() && i < need; i++) {
+                singles.add(compilations.get(i));
+            }
+        }
+        return singles;
+    }
+
+    /**
+     * Fetches YouTube Mix/Radio ({@code playlistId = "RD" + videoId}) next tracks via
+     * Zero-Key Innertube {@code POST /youtubei/v1/next}.
+     * Blocking network call — must be called off the UI thread.
+     */
+    public static List<DjQueue.Item> resolveRadioMixItems(String videoId, int maxItems) {
+        if (videoId == null || maxItems <= 0) {
+            return Collections.emptyList();
+        }
+        String id = videoId.trim();
+        if (!VALID_ID_PATTERN.matcher(id).matches()) {
+            return Collections.emptyList();
+        }
+        int limit = Math.max(1, Math.min(25, maxItems));
+        HttpURLConnection conn = null;
+        try {
+            String body = "{\"context\":{\"client\":{\"clientName\":\"WEB\","
+                    + "\"clientVersion\":\"2.20250101.00.00\",\"hl\":\"ko\",\"gl\":\"KR\"}},"
+                    + "\"videoId\":\"" + id + "\",\"playlistId\":\"RD" + id + "\"}";
+            conn = (HttpURLConnection) new URL(INNERTUBE_NEXT_URL).openConnection();
+            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            conn.setReadTimeout(NEXT_READ_TIMEOUT_MS);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            conn.setRequestProperty("User-Agent", DESKTOP_UA);
+            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
+            if (conn.getResponseCode() != 200) {
+                return Collections.emptyList();
+            }
+            String json = readAllLimited(
+                    conn.getInputStream(), MAX_HTML_CHARS, System.nanoTime() + NEXT_MAX_WALL_TIMEOUT_NS);
+            return extractRadioMixItems(json, id, limit);
+        } catch (Exception ignored) {
+            return Collections.emptyList();
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private static int findMatchingBrace(String s, int openPos, int maxSpan) {
+        int limit = Math.min(s.length(), openPos + maxSpan);
+        int depth = 0;
+        boolean inString = false;
+        boolean escaped = false;
+        for (int i = openPos; i < limit; i++) {
+            char c = s.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return i + 1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static String extractPanelTitle(String block) {
+        Matcher simple = RENDERER_SIMPLE_TITLE_PATTERN.matcher(block);
+        if (simple.find()) {
+            return unescapeJsonMinimal(simple.group(1));
+        }
+        Matcher runs = RENDERER_RUNS_TITLE_PATTERN.matcher(block);
+        if (runs.find()) {
+            return unescapeJsonMinimal(runs.group(1));
+        }
+        return "";
+    }
+
+    private static String extractBylineArtist(String block) {
+        Matcher byline = RENDERER_BYLINE_RUNS_PATTERN.matcher(block);
+        if (byline.find()) {
+            return unescapeJsonMinimal(byline.group(1));
+        }
+        return "";
+    }
+
+    private static String readAllLimited(InputStream in, int maxChars, long deadlineNanos) throws Exception {
+        StringBuilder sb = new StringBuilder(Math.min(maxChars, 262_144));
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            char[] buf = new char[16_384];
+            int total = 0;
+            int n;
+            while ((n = br.read(buf)) != -1 && total < maxChars) {
+                if (System.nanoTime() >= deadlineNanos) {
+                    break;
+                }
+                int take = Math.min(n, maxChars - total);
+                sb.append(buf, 0, take);
+                total += take;
+            }
+        }
+        return sb.toString();
     }
 
     private static String normalizeTitleKey(String title) {

@@ -17,12 +17,16 @@ import android.widget.Toast;
 import dev.opendrivedj.R;
 import dev.opendrivedj.assist.BrowserUnmuteHook;
 import dev.opendrivedj.dj.DjQueue;
+import dev.opendrivedj.dj.YouTubeZeroKeyResolver;
 import dev.opendrivedj.overlay.LyricsOverlayManager;
 import dev.opendrivedj.overlay.LyricsTracker;
 import dev.opendrivedj.settings.SecureSettingsStore;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -35,8 +39,14 @@ public final class PlaybackRouter {
     private static final String TAG = "OpenDriveDJ";
     private static final Pattern WATCH_URL = Pattern.compile(
             "^https://www\\.youtube\\.com/watch\\?v=([A-Za-z0-9_-]{11})(?:&list=RD[A-Za-z0-9_-]{11})?(?:&autoplay=1)?$");
+    private static final ExecutorService RADIO_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "OpenDriveDJ-RadioMix");
+        t.setDaemon(true);
+        return t;
+    });
     private static Handler mainHandler;
     private static int generation;
+    private static volatile int radioPrefetchGeneration;
     private static volatile String lastLaunchedVideoId = "";
     private static volatile String lastLaunchedUrl = "";
     private static volatile String lastLaunchedTitle = "";
@@ -197,8 +207,34 @@ public final class PlaybackRouter {
         if (target == PlayerTarget.BRAVE && BrowserUnmuteHook.isAvailable()) {
             BrowserUnmuteHook.arm(12_000L);
         }
+        if (target != PlayerTarget.YOUTUBE_MUSIC
+                && target != PlayerTarget.SPOTIFY
+                && !videoId.isEmpty()
+                && DjQueue.shared().size() <= 1) {
+            prefetchRadioMixAsync(app.getPackageName(), videoId);
+        }
         pollPlayback(app, target, gen, beforeTitle, videoId, 0, false, cb);
         return true;
+    }
+
+    private static void prefetchRadioMixAsync(String pkg, String videoId) {
+        final int prefetchGen = ++radioPrefetchGeneration;
+        RADIO_EXECUTOR.execute(() -> {
+            List<DjQueue.Item> mix = YouTubeZeroKeyResolver.resolveRadioMixItems(
+                    videoId, DjQueue.DEFAULT_MAX_UPCOMING + 5);
+            if (prefetchGen != radioPrefetchGeneration || !videoId.equals(lastLaunchedVideoId)) {
+                return;
+            }
+            if (DjQueue.shared().size() > 1) {
+                return;
+            }
+            int added = DjQueue.shared().enqueueRadioMix(mix, videoId);
+            Log.i(TAG, "radioMix prefetched pkg=" + pkg
+                    + " seed=" + videoId
+                    + " fetched=" + mix.size()
+                    + " added=" + added
+                    + " queueSize=" + DjQueue.shared().size());
+        });
     }
 
     public static void setPlaying(Context ctx, boolean play) {
@@ -262,6 +298,19 @@ public final class PlaybackRouter {
         try {
             switch (decision) {
                 case NATIVE_NEXT:
+                    if (isBrave && !hasSkipNext && !hasQueueNext) {
+                        String seedId = (trackCtx != null
+                                && trackCtx.videoId != null
+                                && trackCtx.videoId.length() == 11)
+                                ? trackCtx.videoId
+                                : lastLaunchedVideoId;
+                        if (!seedId.isEmpty()) {
+                            Log.i(TAG, "skipOrQueueFallback on-demand radioMix pkg=" + app.getPackageName()
+                                    + " seed=" + seedId);
+                            fetchMixAndPlayNextAsync(app, seedId, cb);
+                            return true;
+                        }
+                    }
                     if (c != null) {
                         c.getTransportControls().skipToNext();
                         if (isBrave && !hasSkipNext && !beforeTitle.isEmpty()) {
@@ -315,6 +364,29 @@ public final class PlaybackRouter {
 
     public static boolean skipIfPlaying(Context ctx, boolean forward) {
         return skipOrQueueFallback(ctx, forward, null);
+    }
+
+    private static void fetchMixAndPlayNextAsync(Context app, String seedId, Callback cb) {
+        final int prefetchGen = ++radioPrefetchGeneration;
+        RADIO_EXECUTOR.execute(() -> {
+            List<DjQueue.Item> mix = YouTubeZeroKeyResolver.resolveRadioMixItems(
+                    seedId, DjQueue.DEFAULT_MAX_UPCOMING + 5);
+            int added = DjQueue.shared().enqueueRadioMix(mix, seedId);
+            DjQueue.Item nextItem = DjQueue.shared().next();
+            Log.i(TAG, "radioMix on-demand pkg=" + app.getPackageName()
+                    + " seed=" + seedId
+                    + " fetched=" + mix.size()
+                    + " added=" + added
+                    + " hasNext=" + (nextItem != null));
+            main().post(() -> {
+                if (nextItem != null && prefetchGen == radioPrefetchGeneration) {
+                    playUrl(app, nextItem.watchUrl, nextItem.title, cb);
+                } else {
+                    Toast.makeText(app, R.string.dj_reply_no_next, Toast.LENGTH_SHORT).show();
+                    if (cb != null) cb.onLog("No next track available from YouTube Mix");
+                }
+            });
+        });
     }
 
     private static void sendChecked(Context app, PlayerTarget target, boolean play, int gen, int attempt) {

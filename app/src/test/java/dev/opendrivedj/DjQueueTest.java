@@ -15,6 +15,7 @@ public final class DjQueueTest {
         filtersShortsTeasersAndDuplicates();
         capsAtFiveAndNavigatesHistory();
         prefersSinglesOverCompilationsUnlessRequested();
+        enqueueRadioMixSkipsHistorySeedAndDuplicates();
     }
 
     @Test
@@ -30,6 +31,11 @@ public final class DjQueueTest {
     @Test
     public void testPrefersSinglesOverCompilationsUnlessRequested() {
         prefersSinglesOverCompilationsUnlessRequested();
+    }
+
+    @Test
+    public void testEnqueueRadioMixSkipsHistorySeedAndDuplicates() {
+        enqueueRadioMixSkipsHistorySeedAndDuplicates();
     }
 
     public static void filtersShortsTeasersAndDuplicates() {
@@ -112,5 +118,28 @@ public final class DjQueueTest {
                 new DjQueue.Item("comp0000001", compTitle, "ch")
         ), "올페스 머무르"), "compilation fallback kept when no singles exist");
         assertEquals("comp0000001", qOnlyComp.next().videoId, "fallback compilation playable");
+    }
+
+    public static void enqueueRadioMixSkipsHistorySeedAndDuplicates() {
+        DjQueue q = new DjQueue(5);
+        q.markPlayed(new DjQueue.Item("hist0000001", "Already Played", "ch"));
+        q.markPlayed(new DjQueue.Item("curr0000001", "Current Song", "ch"));
+        q.enqueueFiltered(List.of(new DjQueue.Item("up000000001", "Already Queued", "ch")));
+
+        int added = q.enqueueRadioMix(List.of(
+                new DjQueue.Item("hist0000001", "Already Played", "ch"),
+                new DjQueue.Item("curr0000001", "Current Song", "ch"),
+                new DjQueue.Item("seed0000001", "Seed Song", "ch"),
+                new DjQueue.Item("up000000001", "Already Queued", "ch"),
+                new DjQueue.Item("mix00000001", "Fresh Track 1", "ch"),
+                new DjQueue.Item("mix00000002", "Fresh Track 2 #shorts", "ch"),
+                new DjQueue.Item("mix00000003", "Fresh Track 3", "ch")
+        ), "seed0000001");
+
+        assertEquals(2, added, "only 2 fresh tracks added");
+        assertEquals(3, q.size(), "existing upcoming preserved + 2 fresh");
+        assertEquals("up000000001", q.next().videoId, "existing upcoming stays first");
+        assertEquals("mix00000001", q.next().videoId, "fresh mix track 1");
+        assertEquals("mix00000003", q.next().videoId, "fresh mix track 3");
     }
 }

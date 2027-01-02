@@ -19,6 +19,7 @@ public final class YouTubeZeroKeyResolverTest {
         extractsVideoRendererFromLargeHtmlQuickly();
         prefersSingleOverCompilationWhenRequested();
         extractsMultipleFilteredUniqueVideoItemsForQueue();
+        extractsRadioMixItemsFromInnertubeNextJson();
     }
 
     @Test
@@ -54,6 +55,11 @@ public final class YouTubeZeroKeyResolverTest {
     @Test
     public void testExtractsMultipleFilteredUniqueVideoItemsForQueue() {
         extractsMultipleFilteredUniqueVideoItemsForQueue();
+    }
+
+    @Test
+    public void testExtractsRadioMixItemsFromInnertubeNextJson() {
+        extractsRadioMixItemsFromInnertubeNextJson();
     }
 
     public static void extractsVideoRendererOverGenericId() {
@@ -156,5 +162,36 @@ public final class YouTubeZeroKeyResolverTest {
 
         assertEquals(0, YouTubeZeroKeyResolver.extractVideoItems("", 8, true).size(), "empty html");
         assertEquals(0, YouTubeZeroKeyResolver.extractVideoItems(html, 0, true).size(), "zero maxItems");
+    }
+
+    public static void extractsRadioMixItemsFromInnertubeNextJson() {
+        String json = "{\"contents\":{\"playlist\":{\"contents\":["
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"simpleText\":\"머무르 - 꿈꾸던 어른이 되었나요?\"},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"NN Music\"}]},\"selected\":true,\"videoId\":\"uQ_f4Jswwrk\"}},"
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"simpleText\":\"너드커넥션 - 좋은 밤 좋은 꿈\"},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"웅키\"}]},\"selected\":false,\"videoId\":\"mTonMiKVZRw\"}},"
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"runs\":[{\"text\":\"한로로 - 사랑하게 될 거야\"}]},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"슬랴+\"}]},\"selected\":false,\"videoId\":\"eKtSbXHaqLM\"}},"
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"simpleText\":\"추천 #shorts\"},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"Shorts\"}]},\"selected\":false,\"videoId\":\"SHORT000001\"}},"
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"simpleText\":\"감성 발라드 모음 10곡 40분\"},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"Playlist\"}]},\"selected\":false,\"videoId\":\"COMP0000001\"}},"
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"simpleText\":\"너드커넥션 - 좋은 밤 좋은 꿈\"},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"dup\"}]},\"selected\":false,\"videoId\":\"DUP00000001\"}},"
+                + "{\"playlistPanelVideoRenderer\":{\"title\":{\"simpleText\":\"AKMU - 오랜 날 오랜 밤\"},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"웅키\"}]},\"selected\":false,\"videoId\":\"9ALfmVkvWmk\"}}"
+                + "]}}}";
+
+        List<DjQueue.Item> mix = YouTubeZeroKeyResolver.extractRadioMixItems(json, "uQ_f4Jswwrk", 5);
+        assertEquals(4, mix.size(), "3 unique singles + 1 deferred compilation (seed/selected/shorts/dup skipped)");
+        assertEquals("mTonMiKVZRw", mix.get(0).videoId, "first mix track");
+        assertEquals("웅키", mix.get(0).channelTitle, "artist extracted from shortBylineText");
+        assertEquals("eKtSbXHaqLM", mix.get(1).videoId, "runs title supported");
+        assertEquals("9ALfmVkvWmk", mix.get(2).videoId, "third unique single");
+        assertEquals("COMP0000001", mix.get(3).videoId, "compilation deferred");
+        assertTrue(mix.get(0).watchUrl.contains("&list=RDmTonMiKVZRw&autoplay=1"), "mix item keeps RD autoplay url");
+
+        assertEquals(0, YouTubeZeroKeyResolver.extractRadioMixItems("", "uQ_f4Jswwrk", 5).size(), "empty json");
+        assertEquals(0, YouTubeZeroKeyResolver.extractRadioMixItems(json, "uQ_f4Jswwrk", 0).size(), "zero max");
     }
 }
