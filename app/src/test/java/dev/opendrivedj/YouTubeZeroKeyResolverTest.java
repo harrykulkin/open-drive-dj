@@ -82,8 +82,9 @@ public final class YouTubeZeroKeyResolverTest {
 
     public static void buildsValidatedWatchUrl() {
         String url = YouTubeZeroKeyResolver.buildWatchUrl("BzYnNdJhZQw");
-        assertEquals("https://www.youtube.com/watch?v=BzYnNdJhZQw&autoplay=1", url, "autoplay watch url");
+        assertEquals("https://www.youtube.com/watch?v=BzYnNdJhZQw&list=RDBzYnNdJhZQw&autoplay=1", url, "radio autoplay watch url");
         assertTrue(PlaybackRouter.isAllowedWatchUrl(url), "allowed by PlaybackRouter");
+        assertEquals("BzYnNdJhZQw", PlaybackRouter.extractVideoId(url), "extracts videoId from radio url");
         assertEquals("", YouTubeZeroKeyResolver.buildWatchUrl("bad"), "rejects invalid id");
         assertEquals("", YouTubeZeroKeyResolver.buildWatchUrl(null), "rejects null id");
     }

@@ -50,10 +50,17 @@ public final class ZeroKeyAndTasteTest {
         assertEquals("BzYnNdJhZQw",
                 PlaybackRouter.extractVideoId("https://www.youtube.com/watch?v=BzYnNdJhZQw&autoplay=1"),
                 "extracts 11-char videoId");
+        assertEquals("BzYnNdJhZQw",
+                PlaybackRouter.extractVideoId("https://www.youtube.com/watch?v=BzYnNdJhZQw&list=RDBzYnNdJhZQw&autoplay=1"),
+                "extracts 11-char videoId from radio mix url");
         assertEquals("", PlaybackRouter.extractVideoId("https://evil.example/watch?v=BzYnNdJhZQw"),
                 "rejects non-youtube url");
         String zeroKey = PlaybackRouter.buildZeroKeySearchUrl("IU 밤편지");
         assertTrue(zeroKey.startsWith("https://www.youtube.com/results?search_query="), "zero-key url prefix");
+        assertFalse(DjOrchestrator.shouldPopulateQueue(0), "0 queries skips queue");
+        assertFalse(DjOrchestrator.shouldPopulateQueue(1), "single query skips queue for YouTube Radio Mix");
+        assertTrue(DjOrchestrator.shouldPopulateQueue(2), "multi-query LLM plan populates interleaved queue");
+        assertTrue(DjOrchestrator.shouldPopulateQueue(3), "3-query LLM plan populates interleaved queue");
     }
 
     public static void preservesVideoIdOnActiveTrackContext() {

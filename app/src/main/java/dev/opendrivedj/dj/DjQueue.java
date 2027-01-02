@@ -37,7 +37,9 @@ public final class DjQueue {
             this.videoId = videoId == null ? "" : videoId.trim();
             this.title = title == null ? "" : title.trim();
             this.channelTitle = channelTitle == null ? "" : channelTitle.trim();
-            this.watchUrl = "https://www.youtube.com/watch?v=" + this.videoId + "&autoplay=1";
+            this.watchUrl = YouTubeZeroKeyResolver.buildWatchUrl(this.videoId).isEmpty()
+                    ? ("https://www.youtube.com/watch?v=" + this.videoId + "&autoplay=1")
+                    : YouTubeZeroKeyResolver.buildWatchUrl(this.videoId);
         }
     }
 
@@ -228,6 +230,10 @@ public final class DjQueue {
 
     public synchronized List<Item> snapshot() {
         return new ArrayList<>(upcoming);
+    }
+
+    public synchronized void clearUpcoming() {
+        upcoming.clear();
     }
 
     public synchronized void clear() {

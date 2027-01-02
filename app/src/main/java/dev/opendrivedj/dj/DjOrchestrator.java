@@ -72,6 +72,15 @@ public final class DjOrchestrator {
     }
 
     /**
+     * Returns true only when multiple distinct planned queries are available to interleave.
+     * Single-query searches leave {@link DjQueue} empty so YouTube Mix/Radio ({@code list=RD...})
+     * plays diverse related tracks instead of repeating 4-5 versions of the same song.
+     */
+    public static boolean shouldPopulateQueue(int plannedQueryCount) {
+        return plannedQueryCount > 1;
+    }
+
+    /**
      * Interleaves search result batches round-robin (q0[0], q1[0], q2[0], q0[1], ...)
      * while deduplicating by videoId.
      */
@@ -160,16 +169,12 @@ public final class DjOrchestrator {
                 if (ytKey.isEmpty()) {
                     PlayerTarget target = SecureSettingsStore.getPlayerTarget(app);
                     if (target != PlayerTarget.YOUTUBE_MUSIC && target != PlayerTarget.SPOTIFY) {
-                        List<DjQueue.Item> candidates = YouTubeZeroKeyResolver.resolveVideoItems(
-                                query, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                        List<DjQueue.Item> candidates = YouTubeZeroKeyResolver.resolveVideoItems(query, 1);
                         if (!candidates.isEmpty()) {
-                            DjQueue.shared().replaceWithFiltered(candidates, query);
-                            DjQueue.Item first = DjQueue.shared().next();
-                            if (first == null) {
-                                first = candidates.get(0);
-                                DjQueue.shared().markPlayed(first);
-                            }
+                            DjQueue.Item first = candidates.get(0);
                             if (PlaybackRouter.isAllowedWatchUrl(first.watchUrl)) {
+                                DjQueue.shared().clearUpcoming();
+                                DjQueue.shared().markPlayed(first);
                                 String playTitle = first.title.isEmpty() ? query : first.title;
                                 LocalTasteStore.recordPlay(app, query);
                                 PlaybackRouter.playUrl(app, first.watchUrl, playTitle, overlayCallback(app));
@@ -218,11 +223,23 @@ public final class DjOrchestrator {
                 for (YouTubeApiClient.SearchResult r : combinedResults) {
                     queueItems.add(r.toQueueItem());
                 }
-                DjQueue.shared().replaceWithFiltered(queueItems, query);
-                DjQueue.Item first = DjQueue.shared().next();
-                if (first == null) {
-                    YouTubeApiClient.SearchResult rawFirst = combinedResults.get(0);
-                    first = rawFirst.toQueueItem();
+                DjQueue.Item first;
+                if (shouldPopulateQueue(plannedQueries.size())) {
+                    DjQueue.shared().replaceWithFiltered(queueItems, query);
+                    first = DjQueue.shared().next();
+                    if (first == null) {
+                        YouTubeApiClient.SearchResult rawFirst = combinedResults.get(0);
+                        first = rawFirst.toQueueItem();
+                        DjQueue.shared().markPlayed(first);
+                    }
+                } else {
+                    DjQueue temp = new DjQueue(1);
+                    temp.replaceWithFiltered(queueItems, query);
+                    first = temp.next();
+                    if (first == null) {
+                        first = combinedResults.get(0).toQueueItem();
+                    }
+                    DjQueue.shared().clearUpcoming();
                     DjQueue.shared().markPlayed(first);
                 }
                 LocalTasteStore.recordPlay(app, primaryQuery);

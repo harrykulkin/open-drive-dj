@@ -208,7 +208,7 @@ public final class YouTubeZeroKeyResolver {
                 .replace("\\\\", "\\");
     }
 
-    /** Builds a validated autoplay watch URL for an 11-character YouTube videoId. */
+    /** Builds a validated autoplay YouTube Radio/Mix watch URL for an 11-character videoId. */
     public static String buildWatchUrl(String videoId) {
         if (videoId == null) {
             return "";
@@ -217,7 +217,7 @@ public final class YouTubeZeroKeyResolver {
         if (!VALID_ID_PATTERN.matcher(id).matches()) {
             return "";
         }
-        return "https://www.youtube.com/watch?v=" + id + "&autoplay=1";
+        return "https://www.youtube.com/watch?v=" + id + "&list=RD" + id + "&autoplay=1";
     }
 
     /**

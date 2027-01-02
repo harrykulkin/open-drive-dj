@@ -654,8 +654,7 @@ public class DjRemoteActivity extends Activity {
         searchExecutor.execute(() -> {
             List<DjQueue.Item> candidates = Collections.emptyList();
             try {
-                candidates = YouTubeZeroKeyResolver.resolveVideoItems(
-                        query, YouTubeApiClient.DEFAULT_MAX_RESULTS);
+                candidates = YouTubeZeroKeyResolver.resolveVideoItems(query, 1);
             } catch (Throwable ignored) {
                 candidates = Collections.emptyList();
             }
@@ -667,13 +666,10 @@ public class DjRemoteActivity extends Activity {
                 }
                 sendBtn.setEnabled(true);
                 if (!resolvedCandidates.isEmpty()) {
-                    DjQueue.shared().replaceWithFiltered(resolvedCandidates, query);
-                    DjQueue.Item first = DjQueue.shared().next();
-                    if (first == null) {
-                        first = resolvedCandidates.get(0);
-                        DjQueue.shared().markPlayed(first);
-                    }
+                    DjQueue.Item first = resolvedCandidates.get(0);
                     if (PlaybackRouter.isAllowedWatchUrl(first.watchUrl)) {
+                        DjQueue.shared().clearUpcoming();
+                        DjQueue.shared().markPlayed(first);
                         String playTitle = first.title.isEmpty() ? query : first.title;
                         LocalTasteStore.recordPlay(this, query);
                         PlaybackRouter.playUrl(this, first.watchUrl, playTitle, playbackCallback);
@@ -776,9 +772,8 @@ public class DjRemoteActivity extends Activity {
             return;
         }
         DjQueue.Item selected = currentCandidates.get(index);
-        List<DjQueue.Item> remaining = DjRemoteActionPlanner.remainingAfterSelection(currentCandidates, index);
+        DjQueue.shared().clearUpcoming();
         DjQueue.shared().markPlayed(selected);
-        DjQueue.shared().replaceWithFiltered(remaining);
 
         PlaybackRouter.playUrl(this, selected.watchUrl, selected.title, playbackCallback);
         appendDjBubble(getString(R.string.fb_launching_fmt, selected.title), Color.rgb(124, 231, 255));

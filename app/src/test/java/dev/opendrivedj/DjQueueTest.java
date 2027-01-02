@@ -68,6 +68,17 @@ public final class DjQueueTest {
         assertEquals(1, q.historySize(), "history has 1");
         assertEquals("aaaaaaaaa01", q.previous().videoId, "prev returns track 1");
         assertNull(q.previous(), "no more history");
+
+        q.markPlayed(new DjQueue.Item("bbbbbbbbb01", "Radio Seed", "c"));
+        q.replaceWithFiltered(List.of(new DjQueue.Item("bbbbbbbbb02", "Same Song Cover", "c")));
+        assertEquals(1, q.size(), "upcoming populated before clearUpcoming");
+        assertEquals("https://www.youtube.com/watch?v=bbbbbbbbb01&list=RDbbbbbbbbb01&autoplay=1",
+                q.getCurrent().watchUrl, "queue item watchUrl includes radio mix");
+        int prevHistory = q.historySize();
+        q.clearUpcoming();
+        assertEquals(0, q.size(), "clearUpcoming empties upcoming");
+        assertEquals("bbbbbbbbb01", q.getCurrent().videoId, "clearUpcoming keeps current");
+        assertEquals(prevHistory, q.historySize(), "clearUpcoming preserves history");
     }
 
     public static void prefersSinglesOverCompilationsUnlessRequested() {

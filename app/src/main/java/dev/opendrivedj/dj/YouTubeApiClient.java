@@ -36,7 +36,10 @@ public final class YouTubeApiClient {
             this.videoId = videoId;
             this.title = title;
             this.channelTitle = channelTitle;
-            this.watchUrl = "https://www.youtube.com/watch?v=" + videoId + "&autoplay=1";
+            String built = YouTubeZeroKeyResolver.buildWatchUrl(videoId);
+            this.watchUrl = built.isEmpty()
+                    ? ("https://www.youtube.com/watch?v=" + videoId + "&autoplay=1")
+                    : built;
         }
 
         public DjQueue.Item toQueueItem() {
